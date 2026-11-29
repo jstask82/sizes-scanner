@@ -138,8 +138,8 @@ const tagPageImages = async (
       node.setAttribute('data-sizes-scanner-id', id);
       const picture = node.closest('picture');
       const hasPictureSourceSrcset = picture
-        ? Array.from(picture.querySelectorAll('source')).some((s) =>
-            Boolean(s.getAttribute('srcset')),
+        ? Array.from(picture.children).some((s) =>
+            s.tagName === 'SOURCE' && Boolean(s.getAttribute('srcset')?.trim()),
           )
         : false;
       return {
@@ -148,7 +148,7 @@ const tagPageImages = async (
         src: node.getAttribute('src') ?? '',
         alt: node.getAttribute('alt') ?? '',
         loading: node.getAttribute('loading'),
-        hasSrcset: Boolean(node.getAttribute('srcset')) || hasPictureSourceSrcset,
+        hasSrcset: Boolean(node.getAttribute('srcset')?.trim()) || hasPictureSourceSrcset,
         currentSizes: node.getAttribute('sizes'),
       };
     });

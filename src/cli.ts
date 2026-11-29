@@ -34,6 +34,7 @@ const run = async (argv: readonly string[]): Promise<number> => {
     densities: config.densities,
     selector: config.selector,
     includeLazyAuto: config.includeLazyAuto,
+    requireSrcset: config.requireSrcset,
   });
 
   const output = config.json

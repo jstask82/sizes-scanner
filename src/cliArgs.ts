@@ -15,6 +15,7 @@ export interface CliConfig {
   readonly densities: readonly number[];
   readonly selector: string;
   readonly includeLazyAuto: boolean;
+  readonly requireSrcset: boolean;
   readonly json: boolean;
   readonly quiet: boolean;
 }
@@ -48,6 +49,7 @@ Measurement & Formatting:
   --densities <list>      Comma-separated DPRs for derived widths (default: 1,2)
   --selector <css>        CSS selector for images to inspect (default: img)
   --include-lazy-auto     Require and audit fallback sizes after auto (default: false)
+  --require-srcset        Report images without an img or picture source srcset
 
 Output:
   --json                  Print machine-readable JSON output
@@ -101,6 +103,7 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
       densities: { type: 'string' },
       selector: { type: 'string' },
       'include-lazy-auto': { type: 'boolean', default: false },
+      'require-srcset': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       quiet: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -140,6 +143,7 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
       densities: parseDensities(values.densities),
       selector: values.selector ?? 'img',
       includeLazyAuto: values['include-lazy-auto'],
+      requireSrcset: values['require-srcset'],
       json: values.json,
       quiet: values.quiet,
     },

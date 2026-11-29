@@ -234,4 +234,31 @@ describe('scanSite end-to-end with Playwright', () => {
       await browser.close();
     }
   });
+
+  it('optionally requires srcset on images or picture sources', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>img { display: block; width: 200px; height: 100px; }</style>
+        <img id="plain" src="${SVG_DATA_URI}">
+        <picture><img id="empty-picture" src="${SVG_DATA_URI}"></picture>
+        <picture><source srcset="${SVG_DATA_URI} 200w"><img id="picture-source" sizes="200px" src="${SVG_DATA_URI}"></picture>
+        <img id="with-srcset" sizes="200px" srcset="${SVG_DATA_URI} 200w" src="${SVG_DATA_URI}">
+        <img id="blank" srcset="  " src="${SVG_DATA_URI}">
+      `);
+      const options = { minViewport: 320, maxViewport: 384 };
+      const defaults = await scanPage(page, options);
+      expect(defaults.images.every((image) => image.audit.issues.length === 0)).toBe(true);
+      const report = await scanPage(page, { ...options, requireSrcset: true });
+      expect(report.images.map((image) => image.audit.status)).toEqual(['missing-srcset', 'missing-srcset', 'ok', 'ok', 'missing-srcset']);
+      const matcher = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, requireSrcset: true, selector: '#plain' });
+      expect(matcher.pass).toBe(false);
+      expect(matcher.message()).toContain('No srcset found');
+      expect(matcher.message()).toContain('suggested: sizes="200px"');
+      expect(matcher.message()).toContain('widths:');
+    } finally {
+      await browser.close();
+    }
+  });
 });

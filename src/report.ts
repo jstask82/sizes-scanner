@@ -25,6 +25,8 @@ const formatStatusBadge = (status: ImageAuditStatus, color: boolean): string => 
       return ansi('31', 'INVALID', color);
     case 'missing':
       return ansi('33', 'MISSING sizes', color);
+    case 'missing-srcset':
+      return ansi('33', 'MISSING srcset', color);
     case 'auto':
       return ansi('36', 'AUTO', color);
     case 'no-sizes':

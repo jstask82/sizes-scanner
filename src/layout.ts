@@ -29,6 +29,8 @@ export interface LayoutScanOptions {
   readonly densities?: readonly number[];
   /** Whether to require and audit an explicit fallback after lazy `sizes="auto"`. Defaults to `false`. */
   readonly includeLazyAuto?: boolean;
+  /** Report images without an img or picture source srcset. Defaults to false. */
+  readonly requireSrcset?: boolean;
   /** Additional viewport widths in px to always include in the measurement pass (e.g. CSS framework breakpoints). Defaults to `[]`. */
   readonly extraViewports?: readonly number[];
 }
@@ -41,6 +43,7 @@ export type ImageAuditStatus =
   | 'invalid'
   | 'missing'
   | 'auto'
+  | 'missing-srcset'
   | 'no-sizes';
 
 /** Worst observed difference between rendered image width and predicted `sizes` width at a viewport. */
@@ -140,6 +143,7 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
   tolerance: options.tolerance ?? 1,
   densities: options.densities ?? [1, 2],
   includeLazyAuto: options.includeLazyAuto ?? false,
+  requireSrcset: options.requireSrcset ?? false,
   extraViewports: options.extraViewports ?? [],
 });
 
@@ -316,11 +320,18 @@ export const scanImageLayout = async (
       densities: config.densities,
     });
 
-    const audit = auditExistingSizes(rawImage, visibleSamples, {
+    const sizesAudit = auditExistingSizes(rawImage, visibleSamples, {
       rootFontSize: config.rootFontSize,
       tolerance: config.tolerance,
       includeLazyAuto: config.includeLazyAuto,
     });
+    const audit: ImageAuditResult = config.requireSrcset && !rawImage.hasSrcset
+      ? {
+          ...sizesAudit,
+          status: sizesAudit.issues.length ? sizesAudit.status : 'missing-srcset',
+          issues: [...sizesAudit.issues, 'No srcset found on image or picture sources'],
+        }
+      : sizesAudit;
 
     return [
       {
