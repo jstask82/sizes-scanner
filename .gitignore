@@ -1,4 +1,7 @@
 node_modules/
+.pnpm-store/
+.astro/
+.vite/
 dist/
 coverage/
 .DS_Store

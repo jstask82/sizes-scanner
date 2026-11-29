@@ -1,0 +1,40 @@
+---
+import Icon from './Icon.astro';
+import { exampleCss } from '../lib/example';
+---
+<section class="config-panel" aria-labelledby="config-title">
+  <div class="panel-heading section-heading">
+    <h2 id="config-title"><Icon name="sliders" />Settings</h2>
+    <button class="icon-button" type="button" id="reset" title="Reset settings" aria-label="Reset settings"><Icon name="reset" size={15}/></button>
+  </div>
+  <form id="config" class="panel config-form">
+    <fieldset class="field sizes-field" id="sizes" aria-describedby="sizes-description">
+      <legend>Hero <code>sizes</code> attribute</legend>
+      <div class="sizes-options">
+        {['auto', 'valid', 'invalid'].map((value) => (
+          <label><input type="radio" name="sizes-mode" value={value} checked={value === 'valid'} /><span>{value === 'auto' ? 'Auto' : value === 'valid' ? 'Valid' : 'Invalid'}</span></label>
+        ))}
+      </div>
+      <pre class="sizes-value"><code id="sizes-value"></code></pre>
+      <p id="sizes-description" class="field-help"></p>
+    </fieldset>
+    <fieldset class="field sizes-field" id="card-sizes" aria-describedby="card-sizes-description">
+      <legend>Card <code>sizes</code> attribute</legend>
+      <div class="sizes-options">
+        {['auto', 'valid', 'invalid'].map((value) => (
+          <label><input type="radio" name="card-sizes-mode" value={value} checked={value === 'valid'} /><span>{value === 'auto' ? 'Auto' : value === 'valid' ? 'Valid' : 'Invalid'}</span></label>
+        ))}
+      </div>
+      <pre class="sizes-value"><code id="card-sizes-value"></code></pre>
+      <p id="card-sizes-description" class="field-help"></p>
+    </fieldset>
+    <div class="field">
+      <div class="field-heading"><h3 class="field-title" id="layout-css-label">Layout CSS</h3><span class="field-meta">CSS</span></div>
+      <pre class="layout-html" aria-labelledby="layout-css-label"><code id="layout-css">{exampleCss}</code></pre>
+    </div>
+    <div class="field">
+      <div class="field-heading"><h3 class="field-title" id="layout-html-label">Component HTML</h3><span class="field-meta">HTML</span></div>
+      <pre class="layout-html" aria-labelledby="layout-html-label"><code id="layout-html"></code></pre>
+    </div>
+  </form>
+</section>

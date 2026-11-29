@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { preview } from 'astro';
+import { chromium } from 'playwright';
+import { deriveMaxWidthFromSizes, deriveWidthsFromSizes } from 'sizes-scanner';
+
+let server;
+let browser;
+
+before(async () => {
+  server = await preview({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    server: { host: '127.0.0.1', port: 0 },
+    logLevel: 'silent',
+  });
+  browser = await chromium.launch();
+});
+after(async () => {
+  try {
+    await browser?.close();
+  } finally {
+    await server?.stop();
+  }
+});
+
+async function openPlayground(t, width) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  t.after(() => page.close());
+  await page.goto(`http://127.0.0.1:${server.port}`);
+  await page.getByRole('status').filter({ hasText: '2 images detected' }).waitFor();
+  return page;
+}
+
+test('measures the image on both sides of its maximum-width breakpoint', async (t) => {
+  const page = await openPlayground(t, 390);
+  const viewport = page.getByRole('spinbutton', { name: 'Viewport width in pixels' });
+  const image = page.frameLocator('#preview-frame-host iframe').locator('.image');
+  await viewport.fill('1023');
+  assert.equal(await image.evaluate((element) => element.getBoundingClientRect().width), 959);
+  await viewport.fill('1024');
+  assert.equal(await image.evaluate((element) => element.getBoundingClientRect().width), 960);
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth),
+    true,
+  );
+});
+
+test('switches between auto, valid and mismatched sizes with real image variants', async (t) => {
+  const page = await openPlayground(t, 1280);
+  const sizes = page.getByRole('group', { name: 'Hero sizes attribute' });
+  const cardSizes = page.getByRole('group', { name: 'Card sizes attribute' });
+  const status = page.getByRole('status');
+  const heroResult = page.locator('.image-result[data-selector=".image"]');
+  const cardResult = page.locator('.image-result[data-selector=".card-image"]');
+  assert.equal(await page.locator('.image-result').count(), 2);
+  assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
+  assert.equal(await cardResult.locator('[data-max-width]').textContent(), '575CSS px');
+  assert.match(await cardResult.locator('[data-suggested-sizes]').textContent(), /min-width: 640px/);
+  for (const [result, imageName, loading] of [[heroResult, 'heroImage', 'eager'], [cardResult, 'cardImage', 'lazy']]) {
+    const example = await result.locator('[data-astro-example]').textContent();
+    assert.ok(example.includes(loading === 'eager' ? "import { getImage, Image } from 'astro:assets';" : "import { Image } from 'astro:assets';"));
+    assert.match(example, /from 'sizes-scanner'/);
+    assert.ok(example.includes(`src={${imageName}}`));
+    assert.ok(example.includes(`loading="${loading}"`));
+    assert.ok(example.includes('sizes={sizes}'));
+    assert.ok(example.includes('widths={widths}'));
+    assert.equal(example.includes('width={maxWidth}'), loading === 'eager');
+    assert.equal(example.includes('width: maxWidth,'), loading === 'eager');
+    assert.equal(example.includes("format: 'avif'"), loading === 'eager');
+    assert.equal(example.includes('quality: 25'), loading === 'eager');
+    assert.equal(example.includes('url("${placeholder.src}")'), loading === 'eager');
+    assert.equal(example.includes('<link rel="preload"'), loading === 'eager');
+    assert.equal(example.includes('Preload the AVIF placeholder used as the hero background.'), loading === 'eager');
+    assert.ok(example.includes('Surrounding layout and styles omitted.'));
+    assert.equal(example.includes('The placeholder can become the LCP image instead of a srcset candidate.'), loading === 'eager');
+    if (loading === 'eager') {
+      assert.match(example, /<head>[\s\S]*<link rel="preload"[\s\S]*<\/head>/);
+      assert.match(await result.locator('[data-astro-help]').textContent(), /placeholder may be reported as the LCP image/);
+    }
+    if (loading === 'lazy') {
+      assert.doesNotMatch(example, /maxWidth|placeholder|deriveMaxWidthFromSizes|getImage/);
+    }
+    const sizesLiteral = example.match(/^const sizes = (.+);$/m)?.[1];
+    assert.ok(sizesLiteral);
+    const sizesValue = JSON.parse(sizesLiteral);
+    const widths = JSON.parse(await result.locator('[data-suggested-widths]').textContent());
+    assert.deepEqual(deriveWidthsFromSizes(sizesValue), widths);
+    assert.equal(deriveMaxWidthFromSizes(sizesValue), Number.parseFloat(await result.locator('[data-max-width]').textContent()));
+  }
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const heroExample = await heroResult.locator('[data-astro-example]').textContent();
+  await heroResult.getByRole('button', { name: 'Copy Hero image Astro example' }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), heroExample);
+  const frame = page.frameLocator('#preview-frame-host iframe');
+  assert.equal(await sizes.getByLabel('Auto', { exact: true }).isDisabled(), false);
+  assert.equal(await frame.locator('.image').getAttribute('loading'), 'eager');
+  assert.match(await frame.locator('.image').evaluate((image) => getComputedStyle(image).backgroundImage), /alpine-ridge-placeholder-960\.avif/);
+  assert.equal(await frame.locator('.image').evaluate((image) => getComputedStyle(image).backgroundColor), 'rgb(82, 98, 94)');
+  assert.equal(await frame.locator('link[rel="preload"][as="image"]').getAttribute('href'), '/images/alpine-ridge-placeholder-960.avif');
+  const placeholder = await page.evaluate(async () => {
+    const bitmap = await createImageBitmap(await (await fetch('/images/alpine-ridge-placeholder-960.avif')).blob());
+    const size = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return size;
+  });
+  assert.deepEqual(placeholder, { width: 960, height: 437 });
+  assert.ok(Number.parseFloat(await cardResult.locator('[data-drift]').textContent()) <= 1);
+  assert.match(await page.locator('#layout-html').textContent(), /loading="eager"/);
+  await sizes.getByLabel('Auto', { exact: true }).check();
+  assert.equal(await frame.locator('.image').getAttribute('sizes'), 'auto');
+  assert.equal(await page.locator('#sizes-value').textContent(), 'sizes="auto"');
+  await status.filter({ hasText: '2 images detected · 1 with issues' }).waitFor();
+  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Invalid attribute');
+  assert.match(await heroResult.locator('[data-audit-note]').textContent(), /requires loading="lazy"/);
+  assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
+  await sizes.getByLabel('Invalid', { exact: true }).check();
+  assert.equal(await frame.locator('.image').getAttribute('sizes'), '100vw');
+  assert.equal(await page.locator('#sizes-value').textContent(), 'sizes="100vw"');
+  await status.filter({ hasText: '2 images detected · 1 with issues' }).waitFor();
+  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Drift detected');
+  assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
+  assert.equal(await heroResult.locator('[data-drift]').textContent(), '960px');
+  await sizes.getByLabel('Valid', { exact: true }).check();
+  assert.match(await page.locator('#sizes-value').textContent(), /min-width: 1024px/);
+  await status.filter({ hasText: '2 images detected' }).waitFor();
+  assert.equal(await heroResult.locator('[data-drift]').textContent(), '0px');
+  await cardSizes.getByLabel('Auto', { exact: true }).check();
+  assert.equal(await frame.locator('.card-image').getAttribute('sizes'), 'auto');
+  assert.equal(await frame.locator('.image').getAttribute('sizes'), '(min-width: 1024px) 960px,\ncalc(100vw - 64px)');
+  assert.equal(await page.locator('#card-sizes-value').textContent(), 'sizes="auto"');
+  await status.filter({ hasText: '2 images detected' }).waitFor();
+  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Attribute matches');
+  assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Automatic image width');
+  await cardSizes.getByLabel('Invalid', { exact: true }).check();
+  await status.filter({ hasText: '2 images detected · 1 with issues' }).waitFor();
+  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Attribute matches');
+  assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Drift detected');
+  await sizes.getByLabel('Invalid', { exact: true }).check();
+  await status.filter({ hasText: '2 images detected · 2 with issues' }).waitFor();
+  const srcset = await frame.locator('.image').getAttribute('srcset');
+  assert.match(srcset, /\/images\/alpine-ridge-400\.webp 400w/);
+  const variants = await page.evaluate(async (srcset) => {
+    const entries = srcset.split(',').map((entry) => entry.trim().split(/\s+/));
+    return Promise.all(entries.map(async ([url, descriptor]) => {
+      const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+      const result = { actual: bitmap.width, declared: Number.parseInt(descriptor, 10) };
+      bitmap.close();
+      return result;
+    }));
+  }, srcset);
+  assert.deepEqual(variants.map(({ actual }) => actual), [400, 800, 1200, 1600]);
+  assert.ok(variants.every(({ actual, declared }) => actual === declared));
+  for (const width of [400, 800, 1200, 1600]) {
+    const name = `alpine-ridge-${width}.webp`;
+    const source = await readFile(new URL(`../public/images/${name}`, import.meta.url));
+    const built = await readFile(new URL(`../dist/images/${name}`, import.meta.url));
+    assert.deepEqual(built, source);
+  }
+  await page.getByRole('button', { name: 'Reset settings' }).click();
+  await page.getByRole('status').filter({ hasText: '2 images detected' }).waitFor();
+  assert.equal(await heroResult.locator('[data-max-width]').textContent(), '960CSS px');
+  assert.equal(await cardSizes.getByLabel('Valid', { exact: true }).isChecked(), true);
+  await page.evaluate(() => {
+    for (const selector of [
+      '[name="sizes-mode"][value="invalid"]',
+      '[name="card-sizes-mode"][value="invalid"]',
+      '[name="sizes-mode"][value="valid"]',
+      '[name="card-sizes-mode"][value="valid"]',
+    ]) document.querySelector(selector).click();
+  });
+  await status.filter({ hasText: '2 images detected' }).waitFor();
+  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Attribute matches');
+  assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
+});
+
+test('shows the complete example with hero, story and cards across viewports', async (t) => {
+  const page = await openPlayground(t, 390);
+  const viewport = page.getByRole('spinbutton', { name: 'Viewport width in pixels' });
+  const frame = page.frameLocator('#preview-frame-host iframe');
+  assert.equal(await frame.locator('.image').count(), 1);
+  assert.equal(await frame.locator('.card:first-child .card-image').count(), 1);
+  assert.equal(await frame.locator('.card:nth-child(n+2) img').count(), 0);
+  const cardSizes = await frame.locator('.card-image').getAttribute('sizes');
+  const cardSrcset = await frame.locator('.card-image').getAttribute('srcset');
+  assert.match(cardSizes, /min-width: 1024px/);
+  assert.match(cardSrcset, /alpine-trail-1200\.webp 1200w/);
+  assert.match(await page.locator('#layout-html').textContent(), /class="card-image"/);
+  assert.equal(await frame.locator('.story p').count(), 1);
+  assert.equal(await frame.locator('.card').count(), 3);
+  const html = await page.locator('#layout-html').textContent();
+  assert.match(html, /class="story"/);
+  assert.match(html, /class="cards"/);
+  for (const width of [390, 640, 1024, 1280]) {
+    await viewport.fill(String(width));
+    const heights = await frame.locator('.card').evaluateAll((cards) =>
+      cards.map((card) => card.getBoundingClientRect().height),
+    );
+    assert.ok(heights.every((height) => Math.abs(height - heights[0]) < 0.1));
+    const bounds = await page.locator('#preview-frame-host iframe').evaluate((iframe) => {
+      const frameRect = iframe.getBoundingClientRect();
+      const hostRect = iframe.parentElement.getBoundingClientRect();
+      const body = iframe.contentDocument.body.getBoundingClientRect();
+      return { frameHeight: frameRect.height, hostHeight: hostRect.height, bodyHeight: body.height, viewportHeight: iframe.contentWindow.innerHeight };
+    });
+    assert.ok(bounds.viewportHeight >= bounds.bodyHeight);
+    assert.ok(bounds.hostHeight + 1 >= bounds.frameHeight);
+  }
+});

@@ -1,0 +1,40 @@
+---
+import Page from '../layouts/Page.astro';
+import { Content, getHeadings } from '../../../../README.md';
+
+const headings = getHeadings().filter((heading) => heading.depth === 2);
+---
+<Page title="Documentation" description="Installation, usage, and reference for sizes-scanner." section="docs">
+  <header class="page-intro">
+    <div><h1>Documentation<span>.</span></h1><p>Installation, examples, and reference for sizes-scanner.</p></div>
+  </header>
+  <div class="docs-layout">
+    <nav class="docs-nav panel" aria-label="On this page">
+      {headings.map((heading) => <a href={`#${heading.slug}`}>{heading.text}</a>)}
+    </nav>
+    <article class="docs-body panel"><Content /></article>
+  </div>
+</Page>
+<style>
+  .docs-layout { display: grid; grid-template-columns: minmax(12rem, .85fr) minmax(0, 3fr); align-items: start; gap: 1.2rem; }
+  .docs-nav { padding: .55rem; position: sticky; top: 1rem; }
+  .docs-nav a { display: block; border-radius: 4px; padding: .7rem .6rem; text-decoration: none; color: var(--muted); font-size: .9rem; }
+  .docs-nav a:hover { color: var(--text); background: #253024; }
+  .docs-body { min-width: 0; padding: 1.7rem clamp(1.2rem, 3vw, 2.5rem); }
+  .docs-body :global(h1) { font-size: 1.7rem; }
+  .docs-body :global(h2) { display: block; font-size: 1.4rem; margin-top: 2.5rem; scroll-margin-top: 1rem; }
+  .docs-body :global(h3) { font-size: 1.1rem; margin-top: 1.8rem; scroll-margin-top: 1rem; }
+  .docs-body :global(p), .docs-body :global(li) { color: var(--muted); line-height: 1.65; overflow-wrap: anywhere; }
+  .docs-body :global(p), .docs-body :global(ul), .docs-body :global(ol) { margin-top: .85rem; }
+  .docs-body :global(ul), .docs-body :global(ol) { padding-left: 1.4rem; }
+  .docs-body :global(strong) { color: var(--text); }
+  .docs-body :global(p code), .docs-body :global(li code), .docs-body :global(td code) { color: #d1e1c7; font-size: .87em; }
+  .docs-body :global(pre) { padding: 1rem; margin-top: 1rem; overflow: auto; background: var(--field); border: 1px solid var(--line); border-radius: 6px; font-size: .84rem; line-height: 1.6; }
+  .docs-body :global(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin-top: 1rem; font-size: .9rem; }
+  .docs-body :global(th), .docs-body :global(td) { padding: .6rem; border: 1px solid var(--line); text-align: left; vertical-align: top; line-height: 1.5; }
+  .docs-body :global(td) { color: var(--muted); }
+  @media (max-width: 750px) {
+    .docs-layout { grid-template-columns: minmax(0, 1fr); }
+    .docs-nav { position: static; display: flex; flex-wrap: wrap; }
+  }
+</style>

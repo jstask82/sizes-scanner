@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Playwright CLI tool that scans web pages across viewports to suggest and audit responsive HTML sizes and srcset widths attributes",
   "type": "module",
+  "packageManager": "pnpm@10.13.1",
   "bin": {
     "sizes-scanner": "./dist/cli.js"
   },
@@ -26,6 +27,11 @@
     "build": "tsc -p tsconfig.build.json",
     "check": "tsc --noEmit",
     "dev": "tsx src/cli.ts",
+    "dev:web": "pnpm build && pnpm --filter @sizes-scanner/web dev",
+    "build:web": "pnpm build && pnpm --filter @sizes-scanner/web build",
+    "check:web": "pnpm build && pnpm --filter @sizes-scanner/web check",
+    "preview:web": "pnpm --filter @sizes-scanner/web preview",
+    "test:web": "pnpm build:web && pnpm --filter @sizes-scanner/web test",
     "test": "vitest run",
     "test:watch": "vitest"
   },

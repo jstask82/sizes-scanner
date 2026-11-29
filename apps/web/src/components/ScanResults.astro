@@ -1,0 +1,48 @@
+---
+import Icon from './Icon.astro';
+---
+<section class="results-panel" id="results" aria-labelledby="results-title">
+  <div class="panel-heading section-heading">
+    <h2 id="results-title"><Icon name="activity" />Results</h2>
+    <span id="result-status" class="status" role="status">Waiting to scan</span>
+  </div>
+  <div id="result-content" hidden></div>
+  <template id="image-result-template">
+    <article class="image-result">
+    <div class="panel image-result-details">
+    <div class="image-result-heading">
+      <div><h3 data-image-name></h3><p data-image-alt></p></div>
+      <span class="status" data-image-status></span>
+    </div>
+    <div class="metrics">
+      <div><span>Max. rendered width</span><strong data-max-width></strong></div>
+      <div><span>srcset candidates</span><strong data-variant-count></strong></div>
+      <div><span>Max. drift</span><strong data-drift></strong></div>
+      <div><span>Viewports measured</span><strong data-viewport-count></strong></div>
+    </div>
+    <p data-audit-note class="audit-note" hidden></p>
+    <div class="outputs">
+      <div>
+        <div class="output-heading"><h3>Suggested <code>sizes</code></h3><button type="button" class="copy-button" data-copy-kind="sizes"><Icon name="copy" size={14}/><span>Copy</span></button></div>
+        <pre><code data-suggested-sizes></code></pre>
+      </div>
+      <div>
+        <div class="output-heading"><h3><code>srcset</code> widths</h3><button type="button" class="copy-button" data-copy-kind="widths"><Icon name="copy" size={14}/><span>Copy</span></button></div>
+        <pre><code data-suggested-widths></code></pre>
+      </div>
+    </div>
+    <details class="breakpoints">
+      <summary>Measured layout ranges <Icon name="chevron" size={15}/></summary>
+      <table><thead><tr><th scope="col">Viewport range</th><th scope="col">Image width</th></tr></thead><tbody data-segments></tbody></table>
+    </details>
+    </div>
+    <div class="panel astro-example">
+      <div class="output-heading"><h3>Usage example</h3><button type="button" class="copy-button" data-copy-kind="astro"><Icon name="copy" size={14}/><span>Copy</span></button></div>
+      <p>The suggested sizes and widths can be used with responsive images in any framework. This example uses Astro.</p>
+      <p data-astro-help></p>
+      <pre><code data-astro-example></code></pre>
+    </div>
+    </article>
+  </template>
+  <p class="result-message" id="result-message">Measuring the sample layout in your browser.</p>
+</section>

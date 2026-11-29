@@ -1,0 +1,47 @@
+---
+import '@fontsource-variable/familjen-grotesk';
+import '@fontsource-variable/ibm-plex-sans';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '../styles/site.css';
+import Icon from '../components/Icon.astro';
+import { version } from '../../../../package.json';
+
+interface Props { title: string; description: string; section: 'playground' | 'docs' }
+const { title, description, section } = Astro.props;
+const base = import.meta.env.BASE_URL;
+const path = (route: string) => base.replace(/\/$/, '') + '/' + route;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111414" />
+    <meta name="description" content={description} />
+    <link rel="icon" href={path('scanner.svg')} type="image/svg+xml" />
+    <title>{title} · sizes-scanner</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="topbar">
+      <div class="shell nav-inner">
+        <div class="brand-group">
+          <a href={path('')} class="brand" aria-label="sizes-scanner home">
+            <img src={path('scanner.svg')} width="34" height="34" alt="" />
+            <span>sizes-scanner</span>
+          </a>
+          <span class="version">v{version}</span>
+        </div>
+        <nav aria-label="Main navigation">
+          <a href={path('')} aria-current={section === 'playground' ? 'page' : undefined}><Icon name="grid" size={15}/>Playground</a>
+          <a href={path('docs/')} aria-current={section === 'docs' ? 'page' : undefined}><Icon name="book" size={16}/>Documentation</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main-content" class="shell"><slot /></main>
+    <footer class="shell footer">
+      <span>sizes-scanner <span class="footer-slash">/</span> v{version}</span>
+      <span>MIT License</span>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,45 @@
+---
+import { cardSizes, viewportRange } from '../lib/example';
+import Icon from './Icon.astro';
+
+const { min, max, initial } = viewportRange;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const imagePath = (width: number) => `${base}/images/alpine-ridge-${width}.webp`;
+const srcset = [400, 800, 1200, 1600].map((width) => `${imagePath(width)} ${width}w`).join(', ');
+const cardPath = (width: number) => `${base}/images/alpine-trail-${width}.webp`;
+const cardSrcset = [400, 800, 1200].map((width) => `${cardPath(width)} ${width}w`).join(', ');
+const devices = [
+  { label: 'Phone', icon: 'phone', width: 390 },
+  { label: 'Tablet', icon: 'tablet', width: 768 },
+  { label: 'Desktop', icon: 'desktop', width: initial },
+] as const;
+---
+<section class="preview-panel" aria-labelledby="preview-title">
+  <div class="panel-heading section-heading">
+    <h2 id="preview-title"><Icon name="desktop" />Preview</h2>
+    <div class="device-switch" role="group" aria-label="Viewport presets">
+      {devices.map(({label, icon, width}) => (
+        <button type="button" data-viewport={width} aria-label={label + ', ' + width + ' pixels'} title={label + ' · ' + width + ' px'} aria-pressed={width === initial}>
+          <Icon name={icon} size={16}/>
+        </button>
+      ))}
+    </div>
+  </div>
+  <div class="panel preview-content">
+  <div class="stage">
+    <div id="preview-canvas">
+      <div id="preview-frame-host"></div>
+    </div>
+    <img id="preview-photo" src={imagePath(1600)} srcset={srcset} width="1600" height="729" sizes="auto" loading="lazy" alt="AI-generated view of golden evening light on an Alpine mountain ridge" hidden />
+    <img id="card-photo" src={cardPath(1200)} srcset={cardSrcset} width="1200" height="800" sizes={cardSizes} loading="lazy" alt="AI-generated view of a forest trail winding toward the Dolomites" hidden />
+  </div>
+  <div class="viewport-controls">
+    <div class="field-heading">
+      <label for="viewport"><Icon name="ruler" size={16}/>Viewport width</label>
+      <div class="number-field"><input id="viewport-number" type="number" aria-label="Viewport width in pixels" min={min} max={max} value={initial}/><span>px</span></div>
+    </div>
+    <input id="viewport" type="range" min={min} max={max} value={initial} aria-valuetext={initial + ' pixels'} style={'--progress:' + ((initial - min) / (max - min) * 100) + '%'}/>
+    <div class="range-ends"><span>{min} px</span><span>{max} px</span></div>
+  </div>
+  </div>
+</section>
