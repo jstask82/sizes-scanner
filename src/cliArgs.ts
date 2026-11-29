@@ -14,7 +14,7 @@ export interface CliConfig {
   readonly tolerance: number;
   readonly densities: readonly number[];
   readonly selector: string;
-  readonly includeLazyAuto: boolean;
+  readonly requireAutoFallback: boolean;
   readonly requireSrcset: boolean;
   readonly json: boolean;
   readonly quiet: boolean;
@@ -48,7 +48,7 @@ Measurement & Formatting:
   --tolerance <px>        Max allowed error in px for fitting & --check drift (default: 1)
   --densities <list>      Comma-separated DPRs for derived widths (default: 1,2)
   --selector <css>        CSS selector for images to inspect (default: img)
-  --include-lazy-auto     Require and audit fallback sizes after auto (default: false)
+  --require-auto-fallback Require a fallback for lazy sizes="auto" (default: false)
   --require-srcset        Report images without an img or picture source srcset
 
 Output:
@@ -102,7 +102,7 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
       tolerance: { type: 'string' },
       densities: { type: 'string' },
       selector: { type: 'string' },
-      'include-lazy-auto': { type: 'boolean', default: false },
+      'require-auto-fallback': { type: 'boolean', default: false },
       'require-srcset': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       quiet: { type: 'boolean', default: false },
@@ -142,7 +142,7 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
       tolerance: parsePositiveNumber(values.tolerance, 'tolerance', 1),
       densities: parseDensities(values.densities),
       selector: values.selector ?? 'img',
-      includeLazyAuto: values['include-lazy-auto'],
+      requireAutoFallback: values['require-auto-fallback'],
       requireSrcset: values['require-srcset'],
       json: values.json,
       quiet: values.quiet,

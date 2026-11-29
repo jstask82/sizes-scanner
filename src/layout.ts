@@ -27,8 +27,8 @@ export interface LayoutScanOptions {
   readonly tolerance?: number;
   /** Device pixel ratios used when deriving responsive `suggestedWidths`. Defaults to `[1, 2]`. */
   readonly densities?: readonly number[];
-  /** Whether to require and audit an explicit fallback after lazy `sizes="auto"`. Defaults to `false`. */
-  readonly includeLazyAuto?: boolean;
+  /** Whether lazy `sizes="auto"` must include an explicit fallback. Defaults to `false`. */
+  readonly requireAutoFallback?: boolean;
   /** Report images without an img or picture source srcset. Defaults to false. */
   readonly requireSrcset?: boolean;
   /** Additional viewport widths in px to always include in the measurement pass (e.g. CSS framework breakpoints). Defaults to `[]`. */
@@ -84,9 +84,11 @@ export interface ScannedImage {
   readonly loading: string | null;
   /** Whether the `<img>` (or an enclosing `<picture>` `<source>`) defines a `srcset`. */
   readonly hasSrcset: boolean;
+  /** Non-failing observations for this image. */
+  readonly warnings: readonly string[];
   /** Existing `sizes` attribute value on the `<img>`, or `null` if absent. */
   readonly currentSizes: string | null;
-  /** Synthesized `sizes` attribute string fitted to the measured layout curve. */
+  /** Synthesized `sizes` attribute; includes `auto` when auditing a lazy image's fallback. */
   readonly suggestedSizes: string;
   /** Maximum 1x rendered CSS pixel width derived from `suggestedSizes`. */
   readonly suggestedMaxWidth: number;
@@ -142,7 +144,7 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
   rootFontSize: options.rootFontSize ?? 16,
   tolerance: options.tolerance ?? 1,
   densities: options.densities ?? [1, 2],
-  includeLazyAuto: options.includeLazyAuto ?? false,
+  requireAutoFallback: options.requireAutoFallback ?? false,
   requireSrcset: options.requireSrcset ?? false,
   extraViewports: options.extraViewports ?? [],
 });
@@ -153,8 +155,8 @@ const auditExistingSizes = (
   {
     rootFontSize,
     tolerance,
-    includeLazyAuto,
-  }: { readonly rootFontSize: number; readonly tolerance: number; readonly includeLazyAuto: boolean },
+    requireAutoFallback,
+  }: { readonly rootFontSize: number; readonly tolerance: number; readonly requireAutoFallback: boolean },
 ): ImageAuditResult => {
   const { currentSizes, hasSrcset } = image;
   if (!currentSizes || currentSizes.trim() === '') {
@@ -187,7 +189,8 @@ const auditExistingSizes = (
     };
   }
 
-  if (usesAuto && !includeLazyAuto) {
+  const sizesToAudit = usesAuto ? currentSizes.trim().slice(5).trim() : currentSizes;
+  if (usesAuto && !sizesToAudit && !requireAutoFallback) {
     return {
       status: 'auto',
       issues: [],
@@ -197,7 +200,6 @@ const auditExistingSizes = (
     };
   }
 
-  const sizesToAudit = usesAuto ? currentSizes.trim().slice(5).trim() : currentSizes;
   if (usesAuto && !sizesToAudit) {
     return {
       status: 'missing',
@@ -323,7 +325,7 @@ export const scanImageLayout = async (
     const sizesAudit = auditExistingSizes(rawImage, visibleSamples, {
       rootFontSize: config.rootFontSize,
       tolerance: config.tolerance,
-      includeLazyAuto: config.includeLazyAuto,
+      requireAutoFallback: config.requireAutoFallback,
     });
     const audit: ImageAuditResult = config.requireSrcset && !rawImage.hasSrcset
       ? {
@@ -340,8 +342,13 @@ export const scanImageLayout = async (
         alt: rawImage.alt,
         loading: rawImage.loading,
         hasSrcset: rawImage.hasSrcset,
+        warnings: !rawImage.hasSrcset && !config.requireSrcset
+          ? ['No srcset found on image or picture sources']
+          : [],
         currentSizes: rawImage.currentSizes,
-        suggestedSizes: fit.sizes,
+        suggestedSizes: rawImage.loading?.toLowerCase() === 'lazy' && /^auto(?:,|$)/i.test(rawImage.currentSizes?.trim() ?? '')
+          ? `auto, ${fit.sizes}`
+          : fit.sizes,
         suggestedMaxWidth,
         suggestedWidths,
         fitMaxError: fit.maxError,

@@ -19,7 +19,7 @@ describe('parseCliArgs', () => {
         tolerance: 1,
         densities: [1, 2],
         selector: 'img',
-        includeLazyAuto: false,
+        requireAutoFallback: false,
         requireSrcset: false,
         json: false,
         quiet: false,

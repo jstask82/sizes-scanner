@@ -188,14 +188,14 @@ describe('scanSite end-to-end with Playwright', () => {
         <img id="lazy" loading="LAZY" sizes="auto, 100vw" width="100" height="100">
       `);
       const report = await scanPage(page, { minViewport: 320, maxViewport: 384 });
-      expect(report.images.map(({ audit }) => audit.status)).toEqual(['invalid', 'invalid', 'auto']);
+      expect(report.images.map(({ audit }) => audit.status)).toEqual(['invalid', 'invalid', 'drift']);
       expect(report.images[0]?.audit.issues).toEqual(['sizes="auto" requires loading="lazy"']);
       expect(report.images[1]?.audit.issues).toEqual(['sizes="auto" requires loading="lazy"']);
       const matcher = await sizesMatchers.toHaveAccurateImageSizes(page, {
         selector: '#eager',
         minViewport: 320,
         maxViewport: 384,
-        includeLazyAuto: true,
+        requireAutoFallback: true,
       });
       expect(matcher.pass).toBe(false);
       expect(matcher.message()).toContain('sizes="auto" requires loading="lazy"');
@@ -204,7 +204,7 @@ describe('scanSite end-to-end with Playwright', () => {
     }
   });
 
-  it('audits lazy auto fallbacks when requested and suggests preserving auto', async () => {
+  it('always audits lazy auto fallbacks and optionally requires one', async () => {
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage();
@@ -218,17 +218,18 @@ describe('scanSite end-to-end with Playwright', () => {
       `);
       const options = { minViewport: 320, maxViewport: 384 };
       const skipped = await scanPage(page, options);
-      expect(skipped.images.map(({ audit }) => audit.status)).toEqual(['auto', 'auto', 'auto', 'auto', 'auto']);
-      const report = await scanPage(page, { ...options, includeLazyAuto: true });
+      expect(skipped.images.map(({ audit }) => audit.status)).toEqual(['auto', 'ok', 'drift', 'invalid', 'unreachable']);
+      expect(skipped.images[2]?.suggestedSizes).toBe('auto, 200px');
+      const report = await scanPage(page, { ...options, requireAutoFallback: true });
       expect(report.images.map(({ audit }) => audit.status)).toEqual(['missing', 'ok', 'drift', 'invalid', 'unreachable']);
       expect(report.images[0]?.audit.issues).toContain('Missing explicit sizes fallback after auto');
-      expect(report.images[0]?.suggestedSizes).toBe('200px');
+      expect(report.images[0]?.suggestedSizes).toBe('auto, 200px');
       expect(report.images[2]?.audit.maxDrift).toBe(184);
       expect(report.images[3]?.audit.issues[0]).toContain('Invalid sizes fallback');
-      const matcher = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, includeLazyAuto: true, selector: '#missing' });
+      const matcher = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, requireAutoFallback: true, selector: '#missing' });
       expect(matcher.pass).toBe(false);
       expect(matcher.message()).toContain('sizes="auto, 200px"');
-      const passing = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, includeLazyAuto: true, selector: '#correct' });
+      const passing = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, requireAutoFallback: true, selector: '#correct' });
       expect(passing.pass).toBe(true);
     } finally {
       await browser.close();
@@ -250,8 +251,12 @@ describe('scanSite end-to-end with Playwright', () => {
       const options = { minViewport: 320, maxViewport: 384 };
       const defaults = await scanPage(page, options);
       expect(defaults.images.every((image) => image.audit.issues.length === 0)).toBe(true);
+      expect(defaults.images.map((image) => image.warnings.length)).toEqual([1, 1, 0, 0, 1]);
+      const defaultMatcher = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, selector: '#plain' });
+      expect(defaultMatcher.pass).toBe(true);
       const report = await scanPage(page, { ...options, requireSrcset: true });
       expect(report.images.map((image) => image.audit.status)).toEqual(['missing-srcset', 'missing-srcset', 'ok', 'ok', 'missing-srcset']);
+      expect(report.images.every((image) => image.warnings.length === 0)).toBe(true);
       const matcher = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, requireSrcset: true, selector: '#plain' });
       expect(matcher.pass).toBe(false);
       expect(matcher.message()).toContain('No srcset found');

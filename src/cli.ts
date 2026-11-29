@@ -33,7 +33,7 @@ const run = async (argv: readonly string[]): Promise<number> => {
     tolerance: config.tolerance,
     densities: config.densities,
     selector: config.selector,
-    includeLazyAuto: config.includeLazyAuto,
+    requireAutoFallback: config.requireAutoFallback,
     requireSrcset: config.requireSrcset,
   });
 

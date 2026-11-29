@@ -226,12 +226,14 @@ At least one positional `<url>` or `--sitemap <url>` must be provided.
 | `--tolerance <px>` | `1` | Maximum allowed difference (in CSS pixels) between rendered image width and `sizes` evaluation in `--check` mode, and upper bound for linear segment fitting. |
 | `--densities <list>` | `1,2` | Comma-separated device pixel ratios (e.g. `1,2,3`) used when deriving `srcset` `widths`. |
 | `--selector <css>` | `img` | CSS selector specifying which image elements to measure (e.g. `main img` or `.hero`). |
-| `--include-lazy-auto` | `false` | Check the explicit fallback after `auto` on lazy-loaded images against their measured widths. Report a missing or inaccurate fallback and suggest explicit sizes. Without this flag, the fallback is not audited. |
+| `--require-auto-fallback` | `false` | Report a missing fallback after `auto` on lazy-loaded images. Existing fallbacks are always audited. |
 | `--require-srcset` | `false` | Report images without a nonempty `srcset` on the image or a `<source>` inside its `<picture>`. With `--check`, these findings cause exit code `1`. |
 
-For example, `sizes="auto, (min-width: 600px) 600px, 100vw"` uses the values after `auto` as a fallback when the browser cannot use automatic sizing. With `--include-lazy-auto`, the fallback is checked against the measured layout. If a fallback is missing or inaccurate, the suggested attribute retains `auto` and supplies an explicit alternative. `auto` on an image without `loading="lazy"` is invalid regardless of this flag.
+For example, `sizes="auto, (min-width: 600px) 600px, 100vw"` uses the values after `auto` as a fallback when the browser cannot use automatic sizing. Existing fallbacks are checked against the measured layout. With `--require-auto-fallback`, an absent fallback is also reported. The suggested attribute retains `auto` and supplies an explicit alternative. `auto` on an image without `loading="lazy"` is invalid regardless of this flag.
 
-`--require-srcset` is an opt-in policy: it also reports SVGs and small images where variants might not be useful. Use `--selector` to limit the check to relevant images. The check only detects a nonempty `srcset`; it does not verify the number or suitability of its candidates.
+When checking a lazy `auto` image, `suggestedSizes` contains the complete `auto, ...` value. Pass only its explicit fallback to `deriveWidthsFromSizes` or `deriveMaxWidthFromSizes`: those functions derive widths from explicit sizes and cannot evaluate `auto` without a rendered image.
+
+Images without a nonempty `srcset` produce a non-failing warning by default (also available in the JSON report's `warnings` array). `--require-srcset` turns this warning into an issue, causing `--check` and the Playwright matcher to fail. It also reports SVGs and small images where variants might not be useful. Use `--selector` to limit the check to relevant images. The check only detects a nonempty `srcset`; it does not verify the number or suitability of its candidates. `--quiet` only shows issues, not warnings.
 
 ### Output & General
 
@@ -260,11 +262,11 @@ Passed to `scanPage(page, options)` or `expect(page).toHaveAccurateImageSizes(op
 | `tolerance` | `number` | `1` | Maximum allowed drift in px before an image fails audit. |
 | `densities` | `readonly number[]` | `[1, 2]` | Device pixel ratios for `suggestedWidths`. |
 | `selector` | `string` | `'img'` | CSS selector for images to scan on the page. |
-| `includeLazyAuto` | `boolean` | `false` | Whether to require and audit an explicit fallback after `auto` on lazy-loaded images. Auto sizes without lazy loading are reported as invalid regardless of this option. |
+| `requireAutoFallback` | `boolean` | `false` | Whether to require a fallback after `auto` on lazy-loaded images. Existing fallbacks are always audited. Auto sizes without lazy loading are invalid regardless of this option. |
 | `requireSrcset` | `boolean` | `false` | Report images without a nonempty `srcset` on the image or a `<source>` in its `<picture>`. |
 | `extraViewports` | `readonly number[]` | `[]` | Additional viewport widths to always include in the measurement pass (e.g. narrow custom breakpoints `< 64px` or CSS framework screens). |
 
-For example, use `await expect(page).toHaveAccurateImageSizes({ includeLazyAuto: true })` to require accurate fallbacks for lazy-loaded `auto` images in a Playwright test.
+For example, use `await expect(page).toHaveAccurateImageSizes({ requireAutoFallback: true })` to require accurate fallbacks for lazy-loaded `auto` images in a Playwright test.
 
 Use `await expect(page).toHaveAccurateImageSizes({ requireSrcset: true, selector: 'main img' })` to require `srcset` for selected images. Findings include suggested `sizes` and candidate widths.
 
