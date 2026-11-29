@@ -16,7 +16,7 @@ describe('parseCliArgs', () => {
         maxViewport: 1920,
         unit: 'px',
         rootFontSize: 16,
-        tolerance: 2,
+        tolerance: 1,
         densities: [1, 2],
         selector: 'img',
         includeLazyAuto: false,
@@ -36,7 +36,7 @@ describe('parseCliArgs', () => {
       '--unit',
       'rem',
       '--tolerance',
-      '1',
+      '2',
       '--densities',
       '1, 2, 3',
       '--json',
@@ -47,7 +47,7 @@ describe('parseCliArgs', () => {
       expect(result.config.crawl).toBe(true);
       expect(result.config.maxPages).toBe(10);
       expect(result.config.unit).toBe('rem');
-      expect(result.config.tolerance).toBe(1);
+      expect(result.config.tolerance).toBe(2);
       expect(result.config.densities).toEqual([1, 2, 3]);
       expect(result.config.json).toBe(true);
     }

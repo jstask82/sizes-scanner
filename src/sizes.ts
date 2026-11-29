@@ -38,8 +38,10 @@ import {
   type MediaQuery,
 } from '@csstools/media-query-list-parser';
 
+/** Length unit used for serialized CSS `sizes` expressions. */
 export type SizeUnit = 'px' | 'rem';
 
+/** Shared options for parsing and evaluating HTML `sizes` attributes. */
 export interface SizesOptions {
   /**
    * Initial browser font size in px used to resolve `rem` and `em` units.
@@ -430,11 +432,26 @@ const assertAllEntriesReachable = (
   }
 };
 
+/**
+ * Returns any entries in an HTML `sizes` attribute that can never match because earlier entries
+ * already cover their viewport range (or because their media condition is unsatisfiable).
+ *
+ * @param sizes - The HTML `sizes` attribute string.
+ * @param options - Optional initial browser font size (`rootFontSize`, default `16`).
+ */
 export const findUnreachableSizeEntries = (
   sizes: string,
   { rootFontSize = 16 }: Pick<SizesOptions, 'rootFontSize'> = {},
 ): readonly string[] => parseSizes(sizes, rootFontSize).unreachableEntries;
 
+/**
+ * Evaluates the predicted rendered CSS pixel width of an HTML `sizes` attribute at a specific
+ * viewport width, matching browser first-match semantics.
+ *
+ * @param sizes - The HTML `sizes` attribute string.
+ * @param viewportWidth - The viewport width in CSS pixels.
+ * @param options - Optional initial browser font size (`rootFontSize`, default `16`).
+ */
 export const evaluateSizesAtViewport = (
   sizes: string,
   viewportWidth: number,
@@ -451,6 +468,13 @@ export const evaluateSizesAtViewport = (
   return matched.evaluate(viewportWidth);
 };
 
+/**
+ * Extracts all finite positive viewport boundary widths (`bp - 1` and `bp`) from an HTML `sizes`
+ * attribute, useful for testing both sides of every breakpoint transition.
+ *
+ * @param sizes - The HTML `sizes` attribute string.
+ * @param options - Optional initial browser font size (`rootFontSize`, default `16`).
+ */
 export const deriveViewportBoundariesFromSizes = (
   sizes: string,
   { rootFontSize = 16 }: Pick<SizesOptions, 'rootFontSize'> = {},
@@ -467,6 +491,13 @@ export const deriveViewportBoundariesFromSizes = (
   ].toSorted((a, b) => a - b);
 };
 
+/**
+ * Derives the maximum rendered 1x CSS pixel width from an HTML `sizes` attribute string.
+ * Throws if any entry in `sizes` is unreachable.
+ *
+ * @param sizes - The HTML `sizes` attribute string.
+ * @param options - Optional initial font size (default `16`) and fallback max viewport width (default `1920`).
+ */
 export const deriveMaxWidthFromSizes = (
   sizes: string,
   { rootFontSize = 16, maxViewport = 1920 }: SizesOptions = {},
@@ -505,6 +536,13 @@ const fillWidthGap = (prev: number, next: number, maxStepRatio: number): readonl
   return [...intermediates, next];
 };
 
+/**
+ * Derives a compact, sorted `widths` array for responsive `srcset` generation directly from an
+ * HTML `sizes` attribute string. Throws if any entry in `sizes` is unreachable.
+ *
+ * @param sizes - The HTML `sizes` attribute string.
+ * @param options - Optional viewport range, DPR densities, and step ratio thresholds.
+ */
 export const deriveWidthsFromSizes = (
   sizes: string,
   {

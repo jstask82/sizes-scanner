@@ -1,16 +1,24 @@
 import type { SizeUnit } from './sizes.js';
 
+/** A single measured `(viewport, renderedWidth)` observation in CSS pixels. */
 export interface WidthSample {
+  /** Viewport width in CSS pixels. */
   readonly viewport: number;
+  /** Rendered image width in CSS pixels (`0` when hidden). */
   readonly width: number;
 }
 
+/** Options controlling piecewise-linear `sizes` synthesis in {@link fitSizesFromSamples}. */
 export interface FitSizesOptions {
+  /** Length unit used in emitted CSS expressions (`'px'` or `'rem'`). Defaults to `'px'`. */
   readonly unit?: SizeUnit;
+  /** Initial browser font size in px used when formatting `'rem'` values. Defaults to `16`. */
   readonly rootFontSize?: number;
+  /** Maximum allowed residual error in CSS pixels when fitting a linear segment. Defaults to `1`. */
   readonly tolerance?: number;
 }
 
+/** Normalized linear width formula for a single viewport segment. */
 export type LinearFormula =
   | { readonly kind: 'constant'; readonly px: number }
   | { readonly kind: 'vw'; readonly vwPercent: number; readonly offsetPx: number }
@@ -21,17 +29,27 @@ export type LinearFormula =
       readonly totalOffsetPx: number;
     };
 
+/** A single fitted viewport interval and its synthesized CSS expression. */
 export interface FittedSegment {
+  /** Lowest measured viewport width belonging to this segment. */
   readonly startViewport: number;
+  /** Highest measured viewport width belonging to this segment. */
   readonly endViewport: number;
+  /** Underlying linear width formula. */
   readonly formula: LinearFormula;
+  /** Serialized CSS length expression (e.g. `560px`, `45vw`, `calc((100vw - 128px) / 3)`). */
   readonly cssExpression: string;
+  /** Maximum absolute fitting error in px across samples in this segment. */
   readonly maxError: number;
 }
 
+/** Result of fitting a `sizes` attribute to measured image widths. */
 export interface FitSizesResult {
+  /** Complete synthesized HTML `sizes` attribute string in descending `min-width` order. */
   readonly sizes: string;
+  /** Fitted segments ordered from lowest viewport to highest. */
   readonly segments: readonly FittedSegment[];
+  /** Maximum absolute fitting error in px across all segments. */
   readonly maxError: number;
 }
 
@@ -85,6 +103,7 @@ const formatNumber = (value: number): string => {
 const formatLength = (px: number, unit: SizeUnit, rootFontSize: number): string =>
   unit === 'rem' ? `${formatNumber(px / rootFontSize)}rem` : `${formatNumber(px)}px`;
 
+/** Serializes a {@link LinearFormula} into a clean CSS `<source-size-value>` expression. */
 export const formatFormula = (
   formula: LinearFormula,
   unit: SizeUnit = 'px',
@@ -110,6 +129,7 @@ export const formatFormula = (
   }
 };
 
+/** Evaluates a {@link LinearFormula} at a given viewport width in CSS pixels. */
 export const evaluateFormula = (formula: LinearFormula, viewport: number): number => {
   switch (formula.kind) {
     case 'constant':

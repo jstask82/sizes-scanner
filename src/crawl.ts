@@ -30,8 +30,11 @@ const NON_HTML_EXTENSIONS = new Set([
   '.zip',
 ]);
 
+/** Parsed XML sitemap payload (`<urlset>` or `<sitemapindex>`). */
 export interface ParsedSitemap {
+  /** Whether the XML represents a direct URL list (`'urlset'`) or nested sitemap index (`'sitemapindex'`). */
   readonly kind: 'urlset' | 'sitemapindex';
+  /** Decoded `<loc>` URL entries found in the XML. */
   readonly locs: readonly string[];
 }
 
@@ -43,6 +46,10 @@ const decodeXmlEntities = (value: string): string =>
     .replaceAll('&quot;', '"')
     .replaceAll('&apos;', "'");
 
+/**
+ * Resolves and normalizes an HTTP(S) HTML page URL (strips hash fragments, trims trailing slashes,
+ * and rejects non-HTML asset extensions such as images, fonts, feeds, or scripts).
+ */
 export const normalizePageUrl = (rawUrl: string, baseUrl?: string): string | undefined => {
   try {
     const parsed = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
@@ -65,6 +72,7 @@ export const normalizePageUrl = (rawUrl: string, baseUrl?: string): string | und
   }
 };
 
+/** Resolves relative hrefs against `pageUrl` and keeps only unique same-origin HTML links. */
 export const filterSameOriginLinks = (
   hrefs: readonly string[],
   pageUrl: string,
@@ -79,6 +87,7 @@ export const filterSameOriginLinks = (
   ];
 };
 
+/** Parses a `sitemap.xml` string into a {@link ParsedSitemap}. */
 export const parseSitemapXml = (xml: string): ParsedSitemap => {
   const isIndex = /<sitemapindex\b/i.test(xml);
   const locs = [...xml.matchAll(/<loc\s*>([^<]+)<\/loc>/gi)]
@@ -87,6 +96,10 @@ export const parseSitemapXml = (xml: string): ParsedSitemap => {
   return { kind: isIndex ? 'sitemapindex' : 'urlset', locs };
 };
 
+/**
+ * Fetches a `sitemap.xml` (recursively resolving `<sitemapindex>` entries) and returns up to
+ * `maxPages` normalized page URLs.
+ */
 export const fetchSitemapUrls = async (
   sitemapUrl: string,
   maxPages: number,

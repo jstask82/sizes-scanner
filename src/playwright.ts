@@ -1,9 +1,13 @@
 import { formatPageIssues } from './report.js';
 import { scanPage, type PlaywrightPage, type ScanPageOptions } from './scanner.js';
 
+/** Return shape compatible with Playwright's `expect.extend(...)` matcher API. */
 export interface PlaywrightMatcherResult {
+  /** Whether the assertion succeeded. */
   pass: boolean;
+  /** Lazily evaluated failure/negation message. */
   message: () => string;
+  /** Optional matcher name shown in Playwright reports. */
   name?: string;
 }
 
@@ -24,6 +28,14 @@ export interface PlaywrightMatcherResult {
  * ```
  */
 export const sizesMatchers = {
+  /**
+   * Asserts that every visible image on the given Playwright `Page` has accurate, reachable `sizes`
+   * attributes within `options.tolerance` across viewports. On failure, prints each issue alongside
+   * the suggested `sizes` and `widths` values.
+   *
+   * @param page - An already-loaded Playwright `Page` fixture.
+   * @param options - Optional viewport range, tolerance, selector, and formatting settings.
+   */
   async toHaveAccurateImageSizes(
     page: PlaywrightPage,
     options: ScanPageOptions = {},

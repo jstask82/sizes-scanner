@@ -1,8 +1,12 @@
 import type { ImageAuditStatus, ScannedImage, ScannedPage, ScanReport } from './scanner.js';
 
+/** Formatting options for {@link formatTerminalReport}. */
 export interface FormatReportOptions {
+  /** Highlights the summary in red when issues are present (CI check mode). */
   readonly check: boolean;
+  /** When `true`, omits pages and images that have no audit issues. */
   readonly quiet: boolean;
+  /** Enables ANSI terminal colors. Defaults to `Boolean(process.stdout.isTTY)`. */
   readonly color?: boolean;
 }
 
@@ -73,12 +77,14 @@ const formatPageBlock = (
   ].join('\n\n');
 };
 
+/** Formats only the images with audit issues on a single {@link ScannedPage} (empty string when all pass). */
 export const formatPageIssues = (page: ScannedPage, color = false): string =>
   page.images
     .filter((image) => image.audit.issues.length > 0)
     .map((image, index) => formatImageBlock(image, index, color))
     .join('\n\n');
 
+/** Formats a full {@link ScanReport} as a human-readable terminal report. */
 export const formatTerminalReport = (
   report: ScanReport,
   { check, quiet, color = Boolean(process.stdout.isTTY) }: FormatReportOptions,
@@ -95,4 +101,5 @@ export const formatTerminalReport = (
   return [...pageBlocks, summaryLine].join('\n\n');
 };
 
+/** Serializes a {@link ScanReport} as formatted JSON. */
 export const formatJsonReport = (report: ScanReport): string => JSON.stringify(report, null, 2);

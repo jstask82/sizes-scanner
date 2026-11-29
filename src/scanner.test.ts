@@ -114,7 +114,6 @@ describe('scanSite end-to-end with Playwright', () => {
       crawl: true,
       maxPages: 5,
       unit: 'px',
-      tolerance: 2,
     });
 
     expect(report.summary.pagesScanned).toBe(2);
@@ -155,7 +154,7 @@ describe('scanSite end-to-end with Playwright', () => {
       const page = await browser.newPage({ viewport: { width: 1111, height: 777 } });
       await page.goto(baseUrl, { waitUntil: 'networkidle' });
 
-      const scanned = await scanPage(page, { tolerance: 2 });
+      const scanned = await scanPage(page);
       expect(scanned.images).toHaveLength(2);
       expect(page.viewportSize()).toEqual({ width: 1111, height: 777 });
 
@@ -165,14 +164,13 @@ describe('scanSite end-to-end with Playwright', () => {
       );
       expect(leftoverArtifacts).toBe(0);
 
-      const failMatch = await sizesMatchers.toHaveAccurateImageSizes(page, { tolerance: 2 });
+      const failMatch = await sizesMatchers.toHaveAccurateImageSizes(page);
       expect(failMatch.pass).toBe(false);
       expect(failMatch.message()).toContain('Drifting card');
       expect(failMatch.message()).toContain('suggested:');
 
       const passMatch = await sizesMatchers.toHaveAccurateImageSizes(page, {
         selector: '.hero',
-        tolerance: 1,
       });
       expect(passMatch.pass).toBe(true);
     } finally {

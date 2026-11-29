@@ -15,27 +15,44 @@ import {
   type SizeUnit,
 } from './sizes.js';
 
+/** Minimal Playwright `Page` surface required by {@link scanPage}. */
 export type PlaywrightPage = Pick<Page, 'url' | 'viewportSize' | 'setViewportSize' | 'evaluate'>;
 
+/** Configuration options for scanning a single Playwright page via {@link scanPage} or {@link sizesMatchers.toHaveAccurateImageSizes}. */
 export interface ScanPageOptions {
+  /** Lowest viewport width in CSS pixels included in the sweep. Defaults to `320`. */
   readonly minViewport?: number;
+  /** Highest viewport width in CSS pixels included in the sweep. Also caps unbounded `vw` widths. Defaults to `1920`. */
   readonly maxViewport?: number;
+  /** Length unit used in generated `suggestedSizes` expressions (`'px'` or `'rem'`). Defaults to `'px'`. */
   readonly unit?: SizeUnit;
+  /** Initial browser font size in px used to convert/resolve `rem` and `em` units. Defaults to `16`. */
   readonly rootFontSize?: number;
+  /** Maximum allowed difference in CSS pixels between rendered width and `sizes` evaluation before reporting drift. Defaults to `1`. */
   readonly tolerance?: number;
+  /** Device pixel ratios used when deriving responsive `suggestedWidths`. Defaults to `[1, 2]`. */
   readonly densities?: readonly number[];
+  /** CSS selector specifying which image elements to measure on the page. Defaults to `'img'`. */
   readonly selector?: string;
+  /** Whether to audit images using `sizes="auto"` instead of skipping them. Defaults to `false`. */
   readonly includeLazyAuto?: boolean;
+  /** Additional viewport widths in px to always include in the measurement pass (e.g. CSS framework breakpoints). Defaults to `[]`. */
   readonly extraViewports?: readonly number[];
 }
 
+/** Configuration options for multi-page site scans via {@link scanSite}. */
 export interface ScanOptions extends ScanPageOptions {
+  /** One or more starting HTTP(S) URLs to scan. */
   readonly urls: readonly string[];
+  /** Follow same-origin internal `<a href>` links discovered on scanned pages. Defaults to `false`. */
   readonly crawl?: boolean;
+  /** Optional `sitemap.xml` (or `<sitemapindex>`) URL to load additional routes from. */
   readonly sitemap?: string | undefined;
+  /** Maximum total number of pages to scan across explicit URLs, crawled links, and sitemaps. Defaults to `20`. */
   readonly maxPages?: number;
 }
 
+/** Audit classification for an existing image's `sizes` attribute. */
 export type ImageAuditStatus =
   | 'ok'
   | 'drift'
@@ -45,50 +62,85 @@ export type ImageAuditStatus =
   | 'auto'
   | 'no-sizes';
 
+/** Worst observed difference between rendered image width and predicted `sizes` width at a viewport. */
 export interface DriftSample {
+  /** Viewport width in CSS pixels where the drift occurred. */
   readonly viewport: number;
+  /** Measured `getBoundingClientRect().width` in CSS pixels. */
   readonly renderedWidth: number;
+  /** Predicted width evaluated from the image's `sizes` attribute in CSS pixels. */
   readonly predictedWidth: number;
+  /** Absolute difference `|renderedWidth - predictedWidth|` in CSS pixels. */
   readonly diff: number;
 }
 
+/** Audit result for a single scanned image's existing `sizes` attribute. */
 export interface ImageAuditResult {
+  /** Summary status of the image's existing `sizes` attribute. */
   readonly status: ImageAuditStatus;
+  /** Human-readable audit issues (empty when passing). */
   readonly issues: readonly string[];
+  /** Largest absolute drift in px across all measured viewports, if `sizes` was evaluated. */
   readonly maxDrift: number | undefined;
+  /** Sample details for the viewport with the largest drift, if `sizes` was evaluated. */
   readonly worstDrift: DriftSample | undefined;
+  /** Shadowed or unsatisfiable entries found in the existing `sizes` attribute. */
   readonly unreachableEntries: readonly string[];
 }
 
+/** Measurement, synthesized `sizes`/`widths`, and audit result for a single visible image. */
 export interface ScannedImage {
+  /** Unique CSS path selector for the image element. */
   readonly selector: string;
+  /** `src` attribute value of the `<img>` element. */
   readonly src: string;
+  /** `alt` attribute value of the `<img>` element. */
   readonly alt: string;
+  /** `loading` attribute value (e.g. `'eager'`, `'lazy'`, or `null`). */
   readonly loading: string | null;
+  /** Whether the `<img>` (or an enclosing `<picture>` `<source>`) defines a `srcset`. */
   readonly hasSrcset: boolean;
+  /** Existing `sizes` attribute value on the `<img>`, or `null` if absent. */
   readonly currentSizes: string | null;
+  /** Synthesized `sizes` attribute string fitted to the measured layout curve. */
   readonly suggestedSizes: string;
+  /** Maximum 1x rendered CSS pixel width derived from `suggestedSizes`. */
   readonly suggestedMaxWidth: number;
+  /** Sorted responsive `srcset` widths derived from `suggestedSizes` and `densities`. */
   readonly suggestedWidths: readonly number[];
+  /** Largest absolute fitting error in px between `suggestedSizes` and measured widths. */
   readonly fitMaxError: number;
+  /** Fitted piecewise-linear viewport segments backing `suggestedSizes`. */
   readonly segments: readonly FittedSegment[];
+  /** Audit result comparing `currentSizes` against the measured widths. */
   readonly audit: ImageAuditResult;
 }
 
+/** Scan results for a single web page. */
 export interface ScannedPage {
+  /** Final URL of the scanned page. */
   readonly url: string;
+  /** Sorted list of all viewport widths measured (coarse pass + binary-search refinements). */
   readonly measuredViewports: readonly number[];
+  /** Results for every visible image found on the page. */
   readonly images: readonly ScannedImage[];
 }
 
+/** Aggregate counts across all scanned pages. */
 export interface ScanSummary {
+  /** Total number of pages scanned. */
   readonly pagesScanned: number;
+  /** Total number of visible images analyzed. */
   readonly imagesScanned: number;
+  /** Total number of audit issues across all images. */
   readonly issuesCount: number;
+  /** Number of images that reported at least one audit issue. */
   readonly imagesWithIssues: number;
 }
 
+/** Full report returned by {@link scanSite}. */
 export interface ScanReport {
+  /** Resolved scan options used to produce this report. */
   readonly options: {
     readonly minViewport: number;
     readonly maxViewport: number;
@@ -97,7 +149,9 @@ export interface ScanReport {
     readonly tolerance: number;
     readonly densities: readonly number[];
   };
+  /** Per-page scan results in crawl order. */
   readonly pages: readonly ScannedPage[];
+  /** Aggregate scan summary. */
   readonly summary: ScanSummary;
 }
 
@@ -133,11 +187,18 @@ const HIDE_SCROLLBARS_CSS = `
   }
 `;
 
-const STANDARD_BREAKPOINTS = [375, 480, 640, 768, 1024, 1280, 1440, 1536] as const;
 const COARSE_STEP_PX = 64;
 const MAX_REFINEMENT_ROUNDS = 8;
 const DEFAULT_VIEWPORT_HEIGHT = 900;
 
+/**
+ * Builds the initial sorted list of coarse viewport widths to probe before adaptive binary-search
+ * breakpoint refinement.
+ *
+ * @param minViewport - Lowest viewport width in px.
+ * @param maxViewport - Highest viewport width in px.
+ * @param extraBoundaries - Additional viewport widths (e.g. from existing `sizes` attributes or narrow custom breakpoints).
+ */
 export const buildInitialViewports = (
   minViewport: number,
   maxViewport: number,
@@ -145,13 +206,10 @@ export const buildInitialViewports = (
 ): readonly number[] => {
   const stepCount = Math.floor((maxViewport - minViewport) / COARSE_STEP_PX);
   const gridPoints = Array.from({ length: stepCount + 1 }, (_, i) => minViewport + i * COARSE_STEP_PX);
-  const standardPoints = STANDARD_BREAKPOINTS.filter(
-    (bp) => bp >= minViewport && bp <= maxViewport,
-  );
   const clampedExtra = extraBoundaries.filter((bp) => bp >= minViewport && bp <= maxViewport);
-  return [
-    ...new Set([minViewport, maxViewport, ...gridPoints, ...standardPoints, ...clampedExtra]),
-  ].toSorted((a, b) => a - b);
+  return [...new Set([minViewport, maxViewport, ...gridPoints, ...clampedExtra])].toSorted(
+    (a, b) => a - b,
+  );
 };
 
 const resolvePageConfig = (options: ScanPageOptions = {}): ResolvedPageConfig => ({
@@ -159,7 +217,7 @@ const resolvePageConfig = (options: ScanPageOptions = {}): ResolvedPageConfig =>
   maxViewport: options.maxViewport ?? 1920,
   unit: options.unit ?? 'px',
   rootFontSize: options.rootFontSize ?? 16,
-  tolerance: options.tolerance ?? 2,
+  tolerance: options.tolerance ?? 1,
   densities: options.densities ?? [1, 2],
   selector: options.selector ?? 'img',
   includeLazyAuto: options.includeLazyAuto ?? false,
@@ -529,6 +587,12 @@ const scanUrlInBrowser = async (
   }
 };
 
+/**
+ * Launches headless Chromium, scans one or more URLs (optionally crawling same-origin links and/or
+ * loading routes from a sitemap), suggests `sizes`/`widths`, and audits existing `sizes` attributes.
+ *
+ * @param options - Site scan, discovery, measurement, and formatting options.
+ */
 export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
   const maxPages = options.maxPages ?? 20;
   const crawl = options.crawl ?? false;

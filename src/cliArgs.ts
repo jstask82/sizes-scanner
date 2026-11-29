@@ -44,7 +44,7 @@ Measurement & Formatting:
   --max-viewport <px>     Highest viewport width to scan (default: 1920)
   --unit <px|rem>         Length unit in suggested sizes attributes (default: px)
   --root-font-size <px>   Initial font size for rem resolution (default: 16)
-  --tolerance <px>        Max allowed error in px for fitting & --check drift (default: 2)
+  --tolerance <px>        Max allowed error in px for fitting & --check drift (default: 1)
   --densities <list>      Comma-separated DPRs for derived widths (default: 1,2)
   --selector <css>        CSS selector for images to inspect (default: img)
   --include-lazy-auto     Audit sizes="auto" images in --check mode (default: false)
@@ -136,7 +136,7 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
       maxViewport,
       unit: parseUnit(values.unit),
       rootFontSize: parsePositiveNumber(values['root-font-size'], 'root-font-size', 16),
-      tolerance: parsePositiveNumber(values.tolerance, 'tolerance', 2),
+      tolerance: parsePositiveNumber(values.tolerance, 'tolerance', 1),
       densities: parseDensities(values.densities),
       selector: values.selector ?? 'img',
       includeLazyAuto: values['include-lazy-auto'],
