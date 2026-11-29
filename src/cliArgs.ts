@@ -1,0 +1,147 @@
+import { parseArgs } from 'node:util';
+import type { SizeUnit } from './sizes.js';
+
+export interface CliConfig {
+  readonly urls: readonly string[];
+  readonly check: boolean;
+  readonly crawl: boolean;
+  readonly sitemap: string | undefined;
+  readonly maxPages: number;
+  readonly minViewport: number;
+  readonly maxViewport: number;
+  readonly unit: SizeUnit;
+  readonly rootFontSize: number;
+  readonly tolerance: number;
+  readonly densities: readonly number[];
+  readonly selector: string;
+  readonly includeLazyAuto: boolean;
+  readonly json: boolean;
+  readonly quiet: boolean;
+}
+
+export type ParsedCliAction =
+  | { readonly kind: 'help' }
+  | { readonly kind: 'version' }
+  | { readonly kind: 'run'; readonly config: CliConfig };
+
+export const HELP_TEXT = `sizes-scanner — Scan web pages with Playwright to suggest and audit HTML sizes & srcset widths
+
+Usage:
+  sizes-scanner <url...> [options]
+  sizes-scanner --sitemap <sitemap-url> [options]
+
+Modes:
+  (default)               Suggest sizes and srcset widths for every visible image
+  --check                 Audit existing sizes attributes and exit with code 1 on drift or unreachable entries
+
+Discovery:
+  --crawl                 Follow same-origin internal links starting from the given URL(s)
+  --sitemap <url>         Load target URLs from a sitemap.xml (supports urlset & sitemapindex)
+  --max-pages <n>         Maximum number of pages to scan (default: 20)
+
+Measurement & Formatting:
+  --min-viewport <px>     Lowest viewport width to scan (default: 320)
+  --max-viewport <px>     Highest viewport width to scan (default: 1920)
+  --unit <px|rem>         Length unit in suggested sizes attributes (default: px)
+  --root-font-size <px>   Initial font size for rem resolution (default: 16)
+  --tolerance <px>        Max allowed error in px for fitting & --check drift (default: 2)
+  --densities <list>      Comma-separated DPRs for derived widths (default: 1,2)
+  --selector <css>        CSS selector for images to inspect (default: img)
+  --include-lazy-auto     Audit sizes="auto" images in --check mode (default: false)
+
+Output:
+  --json                  Print machine-readable JSON output
+  --quiet                 Only print images with issues (useful with --check)
+  -h, --help              Show this help message
+  -v, --version           Show version
+`;
+
+const parsePositiveNumber = (raw: string | undefined, flag: string, fallback: number): number => {
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`--${flag} must be a positive number (received "${raw}")`);
+  }
+  return value;
+};
+
+const parseUnit = (raw: string | undefined): SizeUnit => {
+  if (raw === undefined || raw === 'px') return 'px';
+  if (raw === 'rem') return 'rem';
+  throw new Error(`--unit must be "px" or "rem" (received "${raw}")`);
+};
+
+const parseDensities = (raw: string | undefined): readonly number[] => {
+  if (raw === undefined) return [1, 2];
+  const parsed = raw
+    .split(',')
+    .map((part) => Number(part.trim()))
+    .filter((value) => Number.isFinite(value) && value > 0);
+  if (parsed.length === 0) {
+    throw new Error(`--densities must contain positive numbers (received "${raw}")`);
+  }
+  return parsed;
+};
+
+export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    allowPositionals: true,
+    strict: true,
+    options: {
+      check: { type: 'boolean', default: false },
+      crawl: { type: 'boolean', default: false },
+      sitemap: { type: 'string' },
+      'max-pages': { type: 'string' },
+      'min-viewport': { type: 'string' },
+      'max-viewport': { type: 'string' },
+      unit: { type: 'string' },
+      'root-font-size': { type: 'string' },
+      tolerance: { type: 'string' },
+      densities: { type: 'string' },
+      selector: { type: 'string' },
+      'include-lazy-auto': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+      quiet: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+      version: { type: 'boolean', short: 'v', default: false },
+    },
+  });
+
+  if (values.help) return { kind: 'help' };
+  if (values.version) return { kind: 'version' };
+
+  const minViewport = Math.round(parsePositiveNumber(values['min-viewport'], 'min-viewport', 320));
+  const maxViewport = Math.round(parsePositiveNumber(values['max-viewport'], 'max-viewport', 1920));
+  if (minViewport >= maxViewport) {
+    throw new Error(
+      `--min-viewport (${minViewport}) must be smaller than --max-viewport (${maxViewport})`,
+    );
+  }
+
+  const urls = positionals.map((url) => url.trim()).filter(Boolean);
+  if (urls.length === 0 && !values.sitemap) {
+    throw new Error('Provide at least one URL or --sitemap <url>. Run with --help for usage.');
+  }
+
+  return {
+    kind: 'run',
+    config: {
+      urls,
+      check: values.check,
+      crawl: values.crawl,
+      sitemap: values.sitemap,
+      maxPages: Math.round(parsePositiveNumber(values['max-pages'], 'max-pages', 20)),
+      minViewport,
+      maxViewport,
+      unit: parseUnit(values.unit),
+      rootFontSize: parsePositiveNumber(values['root-font-size'], 'root-font-size', 16),
+      tolerance: parsePositiveNumber(values.tolerance, 'tolerance', 2),
+      densities: parseDensities(values.densities),
+      selector: values.selector ?? 'img',
+      includeLazyAuto: values['include-lazy-auto'],
+      json: values.json,
+      quiet: values.quiet,
+    },
+  };
+};

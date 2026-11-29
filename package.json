@@ -1,0 +1,56 @@
+{
+  "name": "sizes-scanner",
+  "version": "0.1.0",
+  "description": "Playwright CLI tool that scans web pages across viewports to suggest and audit responsive HTML sizes and srcset widths attributes",
+  "type": "module",
+  "bin": {
+    "sizes-scanner": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "dev": "tsx src/cli.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "responsive-images",
+    "sizes",
+    "srcset",
+    "playwright",
+    "cli",
+    "performance",
+    "lcp",
+    "html"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@csstools/css-calc": "^3.4.4",
+    "@csstools/css-parser-algorithms": "^4.0.3",
+    "@csstools/css-tokenizer": "^4.0.3",
+    "@csstools/media-query-list-parser": "^5.0.3",
+    "playwright": "^1.65.1"
+  },
+  "devDependencies": {
+    "@tsconfig/strictest": "^2.0.9",
+    "@types/node": "^24.19.2",
+    "tsx": "^4.19.4",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.1"
+  }
+}

@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import {
+  fetchSitemapUrls,
+  filterSameOriginLinks,
+  normalizePageUrl,
+  parseSitemapXml,
+} from './crawl.js';
+
+describe('normalizePageUrl & filterSameOriginLinks', () => {
+  it('normalizes trailing slashes, removes hashes, and rejects non-HTML asset URLs', () => {
+    expect(normalizePageUrl('https://example.com/djs/#top')).toBe('https://example.com/djs');
+    expect(normalizePageUrl('https://example.com/')).toBe('https://example.com/');
+    expect(normalizePageUrl('https://example.com/photo.avif')).toBeUndefined();
+    expect(normalizePageUrl('mailto:test@example.com')).toBeUndefined();
+  });
+
+  it('keeps only unique same-origin HTML links', () => {
+    const links = filterSameOriginLinks(
+      ['/djs/', '/djs#team', '/logo.svg', 'https://other.org/page', '/links'],
+      'https://example.com/',
+    );
+    expect(links).toEqual(['https://example.com/djs', 'https://example.com/links']);
+  });
+});
+
+describe('parseSitemapXml & fetchSitemapUrls', () => {
+  it('parses urlset XML and decodes entities', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+        <url><loc>https://example.com/</loc></url>
+        <url><loc>https://example.com/events?a=1&amp;b=2</loc></url>
+      </urlset>`;
+    expect(parseSitemapXml(xml)).toEqual({
+      kind: 'urlset',
+      locs: ['https://example.com/', 'https://example.com/events?a=1&b=2'],
+    });
+  });
+
+  it('recursively resolves sitemapindex up to maxPages', async () => {
+    const responses = new Map<string, string>([
+      [
+        'https://example.com/sitemap-index.xml',
+        '<sitemapindex><sitemap><loc>https://example.com/sitemap-0.xml</loc></sitemap></sitemapindex>',
+      ],
+      [
+        'https://example.com/sitemap-0.xml',
+        '<urlset><url><loc>https://example.com/</loc></url><url><loc>https://example.com/djs</loc></url><url><loc>https://example.com/links</loc></url></urlset>',
+      ],
+    ]);
+
+    const mockFetch: typeof fetch = async (input) => {
+      const body = responses.get(String(input));
+      return new Response(body ?? '', { status: body ? 200 : 404 });
+    };
+
+    const urls = await fetchSitemapUrls('https://example.com/sitemap-index.xml', 2, mockFetch);
+    expect(urls).toEqual(['https://example.com/', 'https://example.com/djs']);
+  });
+});

@@ -1,0 +1,555 @@
+import { calc } from '@csstools/css-calc';
+import {
+  isWhiteSpaceOrCommentNode,
+  parseCommaSeparatedListOfComponentValues,
+  type ComponentValue,
+} from '@csstools/css-parser-algorithms';
+import {
+  isTokenDimension,
+  isTokenEOF,
+  isTokenNumber,
+  isTokenWhiteSpaceOrComment,
+  tokenize,
+  type CSSToken,
+} from '@csstools/css-tokenizer';
+import {
+  invertComparison,
+  isMediaCondition,
+  isMediaConditionListWithAnd,
+  isMediaConditionListWithOr,
+  isMediaFeature,
+  isMediaFeaturePlain,
+  isMediaFeatureRangeNameValue,
+  isMediaFeatureRangeValueName,
+  isMediaFeatureRangeValueNameValue,
+  isMediaInParens,
+  isMediaNot,
+  isMediaQueryInvalid,
+  isMediaQueryWithoutType,
+  isMediaQueryWithType,
+  MediaFeatureEQ,
+  MediaFeatureGT,
+  MediaFeatureLT,
+  parseFromTokens,
+  type MediaCondition,
+  type MediaFeature,
+  type MediaFeatureComparison,
+  type MediaInParens,
+  type MediaQuery,
+} from '@csstools/media-query-list-parser';
+
+export type SizeUnit = 'px' | 'rem';
+
+export interface SizesOptions {
+  /**
+   * Initial browser font size in px used to resolve `rem` and `em` units.
+   * Per WHATWG HTML `<source-size-value>` and W3C Media Queries specs, both `rem` and `em`
+   * resolve against the browser's initial font size (typically `16px`).
+   */
+  readonly rootFontSize?: number;
+  /** Fallback viewport width in px if a `vw`-dependent size has no upper viewport bound. Defaults to `1920`. */
+  readonly maxViewport?: number;
+}
+
+export interface DeriveWidthsOptions extends SizesOptions {
+  /** Lowest viewport width in px considered when sampling responsive ranges. Defaults to `320`. */
+  readonly minViewport?: number;
+  /** Device pixel ratios to generate width candidates for. Defaults to `[1, 2]`. */
+  readonly densities?: readonly number[];
+  /** Minimum multiplicative step between kept widths (smaller close neighbors coalesce upward). Defaults to `1.25`. */
+  readonly minStepRatio?: number;
+  /** Maximum multiplicative gap between consecutive widths before inserting geometric steps. Defaults to `1.6`. */
+  readonly maxStepRatio?: number;
+}
+
+type Interval = readonly [lo: number, hi: number];
+
+type IntervalSetResult = {
+  readonly intervals: readonly Interval[];
+  readonly exact: boolean;
+};
+
+type ParsedSizeSegment = {
+  readonly entry: string;
+  readonly intervals: readonly Interval[];
+  readonly evaluate: (viewportWidth: number) => number;
+  readonly usesVw: boolean;
+};
+
+type ParsedSizesResult = {
+  readonly segments: readonly ParsedSizeSegment[];
+  readonly unreachableEntries: readonly string[];
+};
+
+const ALL_VIEWPORTS: readonly Interval[] = [[0, Infinity]];
+
+const normalizeIntervals = (intervals: readonly Interval[]): readonly Interval[] =>
+  intervals
+    .filter(([lo, hi]) => lo <= hi)
+    .toSorted(([aLo], [bLo]) => aLo - bLo)
+    .reduce<readonly Interval[]>((acc, [lo, hi]) => {
+      const prev = acc.at(-1);
+      if (!prev || lo > prev[1] + 1) return [...acc, [lo, hi]];
+      return [...acc.slice(0, -1), [prev[0], Math.max(prev[1], hi)]];
+    }, []);
+
+const intersectIntervalSets = (
+  a: readonly Interval[],
+  b: readonly Interval[],
+): readonly Interval[] =>
+  normalizeIntervals(
+    a.flatMap(([aLo, aHi]) =>
+      b.flatMap(([bLo, bHi]): readonly Interval[] => {
+        const lo = Math.max(aLo, bLo);
+        const hi = Math.min(aHi, bHi);
+        return lo <= hi ? [[lo, hi]] : [];
+      }),
+    ),
+  );
+
+const subtractInterval = (
+  intervals: readonly Interval[],
+  [cLo, cHi]: Interval,
+): readonly Interval[] =>
+  cLo > cHi
+    ? intervals
+    : intervals.flatMap(([rLo, rHi]): readonly Interval[] => {
+        if (rHi < cLo || rLo > cHi) return [[rLo, rHi]];
+        return [
+          ...(rLo < cLo ? ([[rLo, cLo - 1]] as const) : []),
+          ...(rHi > cHi ? ([[cHi + 1, rHi]] as const) : []),
+        ];
+      });
+
+const subtractIntervalSets = (
+  base: readonly Interval[],
+  remove: readonly Interval[],
+): readonly Interval[] => remove.reduce(subtractInterval, base);
+
+const unionIntervalSets = (a: readonly Interval[], b: readonly Interval[]): readonly Interval[] =>
+  normalizeIntervals([...a, ...b]);
+
+const hasVwUnit = (tokens: readonly CSSToken[]): boolean =>
+  tokens.some((token) => isTokenDimension(token) && token[4].unit.toLowerCase() === 'vw');
+
+const resolveTokensToPx = (
+  tokens: readonly CSSToken[],
+  viewportWidth: number,
+  rootFontSize: number,
+  sourceLabel: string,
+): number => {
+  const substituted = tokens
+    .map((token) => {
+      if (isTokenDimension(token)) {
+        const unit = token[4].unit.toLowerCase();
+        if (unit === 'rem' || unit === 'em') return `${token[4].value * rootFontSize}px`;
+        if (unit === 'vw') return `${(token[4].value / 100) * viewportWidth}px`;
+      }
+      return token[1];
+    })
+    .join('')
+    .trim();
+
+  const solved = calc(`calc(${substituted})`, {
+    toCanonicalUnits: true,
+    onParseError: (error) => {
+      throw new Error(`Invalid CSS length "${sourceLabel}": ${error.message}`);
+    },
+  });
+
+  const meaningful = tokenize({ css: solved }).filter(
+    (token) => !isTokenWhiteSpaceOrComment(token) && !isTokenEOF(token),
+  );
+  const [only] = meaningful;
+  if (meaningful.length === 1 && only) {
+    if (isTokenDimension(only) && only[4].unit.toLowerCase() === 'px') return only[4].value;
+    if (isTokenNumber(only) && only[4].value === 0) return 0;
+  }
+
+  throw new Error(`Could not resolve CSS length "${sourceLabel}" to pixels (got "${solved}")`);
+};
+
+const comparisonToIntervals = (op: MediaFeatureComparison, px: number): readonly Interval[] => {
+  switch (op) {
+    case MediaFeatureGT.GT_OR_EQ:
+      return normalizeIntervals([[Math.ceil(px), Infinity]]);
+    case MediaFeatureGT.GT:
+      return normalizeIntervals([[Math.floor(px) + 1, Infinity]]);
+    case MediaFeatureLT.LT_OR_EQ:
+      return normalizeIntervals([[0, Math.floor(px)]]);
+    case MediaFeatureLT.LT:
+      return normalizeIntervals([[0, Math.ceil(px) - 1]]);
+    case MediaFeatureEQ.EQ:
+      return normalizeIntervals([[Math.ceil(px), Math.floor(px)]]);
+  }
+};
+
+const evaluateMediaFeature = (
+  mediaFeature: MediaFeature,
+  rootFontSize: number,
+): IntervalSetResult => {
+  const { feature } = mediaFeature;
+  const featureName = feature.getName().toLowerCase();
+
+  if (isMediaFeaturePlain(feature)) {
+    const px =
+      featureName === 'min-width' || featureName === 'max-width' || featureName === 'width'
+        ? resolveTokensToPx(feature.value.tokens(), 0, rootFontSize, feature.toString())
+        : undefined;
+    if (px === undefined) return { intervals: ALL_VIEWPORTS, exact: false };
+    const op =
+      featureName === 'min-width'
+        ? MediaFeatureGT.GT_OR_EQ
+        : featureName === 'max-width'
+          ? MediaFeatureLT.LT_OR_EQ
+          : MediaFeatureEQ.EQ;
+    return { intervals: comparisonToIntervals(op, px), exact: true };
+  }
+
+  if (featureName !== 'width') {
+    return { intervals: ALL_VIEWPORTS, exact: false };
+  }
+
+  if (isMediaFeatureRangeNameValue(feature)) {
+    const op = feature.operatorKind();
+    if (!op) throw new Error(`Invalid media feature comparison: "${feature.toString()}"`);
+    const px = resolveTokensToPx(feature.value.tokens(), 0, rootFontSize, feature.toString());
+    return { intervals: comparisonToIntervals(op, px), exact: true };
+  }
+
+  if (isMediaFeatureRangeValueName(feature)) {
+    const rawOp = feature.operatorKind();
+    const op = rawOp ? invertComparison(rawOp) : false;
+    if (!op) throw new Error(`Invalid media feature comparison: "${feature.toString()}"`);
+    const px = resolveTokensToPx(feature.value.tokens(), 0, rootFontSize, feature.toString());
+    return { intervals: comparisonToIntervals(op, px), exact: true };
+  }
+
+  if (isMediaFeatureRangeValueNameValue(feature)) {
+    const rawLeftOp = feature.valueOneOperatorKind();
+    const leftOp = rawLeftOp ? invertComparison(rawLeftOp) : false;
+    const rightOp = feature.valueTwoOperatorKind();
+    if (!leftOp || !rightOp) {
+      throw new Error(`Invalid media feature range: "${feature.toString()}"`);
+    }
+    const leftPx = resolveTokensToPx(
+      feature.valueOne.tokens(),
+      0,
+      rootFontSize,
+      feature.toString(),
+    );
+    const rightPx = resolveTokensToPx(
+      feature.valueTwo.tokens(),
+      0,
+      rootFontSize,
+      feature.toString(),
+    );
+    return {
+      intervals: intersectIntervalSets(
+        comparisonToIntervals(leftOp, leftPx),
+        comparisonToIntervals(rightOp, rightPx),
+      ),
+      exact: true,
+    };
+  }
+
+  return { intervals: ALL_VIEWPORTS, exact: false };
+};
+
+const evaluateMediaInParens = (
+  node: MediaInParens,
+  rootFontSize: number,
+): IntervalSetResult => {
+  if (isMediaFeature(node.media)) return evaluateMediaFeature(node.media, rootFontSize);
+  if (isMediaCondition(node.media)) return evaluateMediaCondition(node.media, rootFontSize);
+  return { intervals: ALL_VIEWPORTS, exact: false };
+};
+
+const evaluateMediaCondition = (
+  condition: MediaCondition,
+  rootFontSize: number,
+): IntervalSetResult => {
+  const { media } = condition;
+
+  if (isMediaInParens(media)) {
+    return evaluateMediaInParens(media, rootFontSize);
+  }
+
+  if (isMediaNot(media)) {
+    const inner = evaluateMediaInParens(media.media, rootFontSize);
+    return inner.exact
+      ? { intervals: subtractIntervalSets(ALL_VIEWPORTS, inner.intervals), exact: true }
+      : { intervals: ALL_VIEWPORTS, exact: false };
+  }
+
+  if (isMediaConditionListWithAnd(media)) {
+    const parts = [media.leading, ...media.list.map((item) => item.media)].map((part) =>
+      evaluateMediaInParens(part, rootFontSize),
+    );
+    return parts.reduce<IntervalSetResult>(
+      (acc, part) => ({
+        intervals: intersectIntervalSets(acc.intervals, part.intervals),
+        exact: acc.exact && part.exact,
+      }),
+      { intervals: ALL_VIEWPORTS, exact: true },
+    );
+  }
+
+  if (isMediaConditionListWithOr(media)) {
+    const parts = [media.leading, ...media.list.map((item) => item.media)].map((part) =>
+      evaluateMediaInParens(part, rootFontSize),
+    );
+    return parts.reduce<IntervalSetResult>(
+      (acc, part) => ({
+        intervals: unionIntervalSets(acc.intervals, part.intervals),
+        exact: acc.exact && part.exact,
+      }),
+      { intervals: [], exact: true },
+    );
+  }
+
+  return { intervals: ALL_VIEWPORTS, exact: false };
+};
+
+const evaluateMediaQuery = (query: MediaQuery, rootFontSize: number): IntervalSetResult => {
+  if (isMediaQueryInvalid(query)) {
+    throw new Error(`Invalid media condition in sizes attribute: "${query.toString()}"`);
+  }
+
+  if (isMediaQueryWithoutType(query)) {
+    return evaluateMediaCondition(query.media, rootFontSize);
+  }
+
+  if (isMediaQueryWithType(query)) {
+    const mediaType = query.getMediaType().toLowerCase();
+    const isNegated = query.getModifier().toLowerCase() === 'not';
+    const matchesScreen = mediaType === 'all' || mediaType === 'screen';
+    const base = matchesScreen
+      ? query.media
+        ? evaluateMediaCondition(query.media, rootFontSize)
+        : { intervals: ALL_VIEWPORTS, exact: true }
+      : { intervals: [], exact: true };
+
+    if (!isNegated) return base;
+    return base.exact
+      ? { intervals: subtractIntervalSets(ALL_VIEWPORTS, base.intervals), exact: true }
+      : { intervals: ALL_VIEWPORTS, exact: false };
+  }
+
+  return { intervals: ALL_VIEWPORTS, exact: false };
+};
+
+const parseMediaConditionBounds = (
+  mediaTokens: CSSToken[],
+  rootFontSize: number,
+): IntervalSetResult => {
+  if (mediaTokens.length === 0) {
+    return { intervals: ALL_VIEWPORTS, exact: true };
+  }
+
+  const queries = parseFromTokens(mediaTokens);
+  const [query] = queries;
+  if (queries.length !== 1 || !query) {
+    throw new Error('Expected a single media condition per sizes entry');
+  }
+  return evaluateMediaQuery(query, rootFontSize);
+};
+
+const splitEntryNodes = (
+  entry: readonly ComponentValue[],
+):
+  | { readonly entry: string; readonly mediaTokens: CSSToken[]; readonly valueNode: ComponentValue }
+  | undefined => {
+  const valueIndex = entry.findLastIndex((node) => !isWhiteSpaceOrCommentNode(node));
+  if (valueIndex === -1) return undefined;
+  const valueNode = entry[valueIndex];
+  if (!valueNode) return undefined;
+  const mediaNodes = entry.slice(0, valueIndex);
+  const hasMediaCondition = mediaNodes.some((node) => !isWhiteSpaceOrCommentNode(node));
+  return {
+    entry: entry
+      .map((node) => node.toString())
+      .join('')
+      .trim(),
+    mediaTokens: hasMediaCondition ? mediaNodes.flatMap((node) => node.tokens()) : [],
+    valueNode,
+  };
+};
+
+const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
+  const entries = parseCommaSeparatedListOfComponentValues(tokenize({ css: sizes }))
+    .map(splitEntryNodes)
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
+
+  if (entries.length === 0) {
+    throw new Error('sizes attribute must not be empty');
+  }
+
+  const { segments, unreachableEntries } = entries.reduce<{
+    readonly remaining: readonly Interval[];
+    readonly segments: readonly ParsedSizeSegment[];
+    readonly unreachableEntries: readonly string[];
+  }>(
+    (state, { entry, mediaTokens, valueNode }) => {
+      const { intervals, exact } = parseMediaConditionBounds(mediaTokens, rootFontSize);
+      const matched = intersectIntervalSets(state.remaining, intervals);
+      const valueTokens = valueNode.tokens();
+      const usesVw = hasVwUnit(valueTokens);
+      const sourceLabel = valueNode.toString();
+      const evaluate = (vw: number): number =>
+        resolveTokensToPx(valueTokens, vw, rootFontSize, sourceLabel);
+
+      if (matched.length === 0) {
+        return {
+          remaining: state.remaining,
+          segments: state.segments,
+          unreachableEntries: [...state.unreachableEntries, entry],
+        };
+      }
+
+      return {
+        remaining: exact ? subtractIntervalSets(state.remaining, intervals) : state.remaining,
+        segments: [...state.segments, { entry, intervals: matched, evaluate, usesVw }],
+        unreachableEntries: state.unreachableEntries,
+      };
+    },
+    { remaining: ALL_VIEWPORTS, segments: [], unreachableEntries: [] },
+  );
+
+  return { segments, unreachableEntries };
+};
+
+const assertAllEntriesReachable = (
+  sizes: string,
+  unreachableEntries: readonly string[],
+): void => {
+  if (unreachableEntries.length > 0) {
+    throw new Error(
+      `Unreachable sizes ${unreachableEntries.length === 1 ? 'entry' : 'entries'} (${unreachableEntries.map((entry) => `"${entry}"`).join(', ')}) in "${sizes}"`,
+    );
+  }
+};
+
+export const findUnreachableSizeEntries = (
+  sizes: string,
+  { rootFontSize = 16 }: Pick<SizesOptions, 'rootFontSize'> = {},
+): readonly string[] => parseSizes(sizes, rootFontSize).unreachableEntries;
+
+export const evaluateSizesAtViewport = (
+  sizes: string,
+  viewportWidth: number,
+  { rootFontSize = 16 }: Pick<SizesOptions, 'rootFontSize'> = {},
+): number => {
+  const { segments } = parseSizes(sizes, rootFontSize);
+  const integerViewport = Math.round(viewportWidth);
+  const matched = segments.find((segment) =>
+    segment.intervals.some(([lo, hi]) => integerViewport >= lo && integerViewport <= hi),
+  );
+  if (!matched) {
+    throw new Error(`No sizes entry matched viewport width ${viewportWidth}px in "${sizes}"`);
+  }
+  return matched.evaluate(viewportWidth);
+};
+
+export const deriveViewportBoundariesFromSizes = (
+  sizes: string,
+  { rootFontSize = 16 }: Pick<SizesOptions, 'rootFontSize'> = {},
+): number[] => {
+  const { segments } = parseSizes(sizes, rootFontSize);
+  return [
+    ...new Set(
+      segments.flatMap(({ intervals }) =>
+        intervals.flatMap(([lo, hi]) =>
+          [lo, hi].filter((width) => Number.isFinite(width) && width > 0),
+        ),
+      ),
+    ),
+  ].toSorted((a, b) => a - b);
+};
+
+export const deriveMaxWidthFromSizes = (
+  sizes: string,
+  { rootFontSize = 16, maxViewport = 1920 }: SizesOptions = {},
+): number => {
+  const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize);
+  assertAllEntriesReachable(sizes, unreachableEntries);
+
+  const maxWidth = segments.reduce(
+    (best, { intervals, evaluate, usesVw }) =>
+      intervals.reduce((segmentBest, [mLo, mHi]) => {
+        const candidate =
+          mHi === Infinity
+            ? usesVw
+              ? Math.max(evaluate(mLo), evaluate(Math.max(mLo, maxViewport)))
+              : evaluate(mLo)
+            : Math.max(evaluate(mLo), evaluate(mHi));
+        return Math.max(segmentBest, candidate);
+      }, best),
+    0,
+  );
+
+  const result = Math.ceil(maxWidth);
+  if (!Number.isFinite(result) || result <= 0) {
+    throw new Error(`Could not derive a positive max width from sizes: "${sizes}"`);
+  }
+  return result;
+};
+
+const fillWidthGap = (prev: number, next: number, maxStepRatio: number): readonly number[] => {
+  const ratio = next / prev;
+  if (ratio <= maxStepRatio) return [next];
+  const steps = Math.ceil(Math.log(ratio) / Math.log(maxStepRatio));
+  const intermediates = Array.from({ length: steps - 1 }, (_, index) =>
+    Math.ceil(prev * ratio ** ((index + 1) / steps)),
+  );
+  return [...intermediates, next];
+};
+
+export const deriveWidthsFromSizes = (
+  sizes: string,
+  {
+    rootFontSize = 16,
+    minViewport = 320,
+    maxViewport = 1920,
+    densities = [1, 2],
+    minStepRatio = 1.25,
+    maxStepRatio = 1.6,
+  }: DeriveWidthsOptions = {},
+): number[] => {
+  const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize);
+  assertAllEntriesReachable(sizes, unreachableEntries);
+
+  const viewportBounds: readonly Interval[] = [[minViewport, maxViewport]];
+  const cssWidths = segments.flatMap(({ intervals, evaluate, usesVw }) =>
+    intersectIntervalSets(intervals, viewportBounds).flatMap(([lo, hi]) => {
+      const endpoints = usesVw ? [evaluate(lo), evaluate(hi)] : [evaluate(lo)];
+      return endpoints.map((width) => Math.ceil(width)).filter((width) => width > 0);
+    }),
+  );
+
+  const sortedCandidates = [
+    ...new Set(
+      cssWidths.flatMap((width) =>
+        densities.map((density) => Math.ceil(width * density)).filter((scaled) => scaled > 0),
+      ),
+    ),
+  ].toSorted((a, b) => a - b);
+
+  if (sortedCandidates.length === 0) {
+    throw new Error(`Could not derive responsive widths from sizes: "${sizes}"`);
+  }
+
+  const coalesced = sortedCandidates.reduceRight<readonly number[]>((kept, width) => {
+    const nextLarger = kept[0];
+    return nextLarger === undefined || nextLarger / width >= minStepRatio
+      ? [width, ...kept]
+      : kept;
+  }, []);
+
+  const filled = coalesced.reduce<readonly number[]>((acc, width) => {
+    const prev = acc.at(-1);
+    return prev === undefined ? [width] : [...acc, ...fillWidthGap(prev, width, maxStepRatio)];
+  }, []);
+
+  return [...new Set(filled)].toSorted((a, b) => a - b);
+};
