@@ -177,4 +177,61 @@ describe('scanSite end-to-end with Playwright', () => {
       await browser.close();
     }
   });
+
+  it('reports auto sizes without lazy loading through scanPage and the Playwright matcher', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <img id="eager" loading="eager" sizes="auto" width="100" height="100">
+        <img id="implicit" sizes="auto, 100vw" width="100" height="100">
+        <img id="lazy" loading="LAZY" sizes="auto, 100vw" width="100" height="100">
+      `);
+      const report = await scanPage(page, { minViewport: 320, maxViewport: 384 });
+      expect(report.images.map(({ audit }) => audit.status)).toEqual(['invalid', 'invalid', 'auto']);
+      expect(report.images[0]?.audit.issues).toEqual(['sizes="auto" requires loading="lazy"']);
+      expect(report.images[1]?.audit.issues).toEqual(['sizes="auto" requires loading="lazy"']);
+      const matcher = await sizesMatchers.toHaveAccurateImageSizes(page, {
+        selector: '#eager',
+        minViewport: 320,
+        maxViewport: 384,
+        includeLazyAuto: true,
+      });
+      expect(matcher.pass).toBe(false);
+      expect(matcher.message()).toContain('sizes="auto" requires loading="lazy"');
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it('audits lazy auto fallbacks when requested and suggests preserving auto', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>img { display: block; width: 200px; height: 100px; }</style>
+        <img id="missing" loading="lazy" sizes="auto">
+        <img id="correct" loading="lazy" sizes="AUTO, 200px">
+        <img id="drift" loading="lazy" sizes="auto, 100vw">
+        <img id="invalid" loading="lazy" sizes="auto, nonsense">
+        <img id="unreachable" loading="lazy" sizes="auto, (min-width: 320px) 200px, (min-width: 350px) 200px, 200px">
+      `);
+      const options = { minViewport: 320, maxViewport: 384 };
+      const skipped = await scanPage(page, options);
+      expect(skipped.images.map(({ audit }) => audit.status)).toEqual(['auto', 'auto', 'auto', 'auto', 'auto']);
+      const report = await scanPage(page, { ...options, includeLazyAuto: true });
+      expect(report.images.map(({ audit }) => audit.status)).toEqual(['missing', 'ok', 'drift', 'invalid', 'unreachable']);
+      expect(report.images[0]?.audit.issues).toContain('Missing explicit sizes fallback after auto');
+      expect(report.images[0]?.suggestedSizes).toBe('200px');
+      expect(report.images[2]?.audit.maxDrift).toBe(184);
+      expect(report.images[3]?.audit.issues[0]).toContain('Invalid sizes fallback');
+      const matcher = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, includeLazyAuto: true, selector: '#missing' });
+      expect(matcher.pass).toBe(false);
+      expect(matcher.message()).toContain('sizes="auto, 200px"');
+      const passing = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, includeLazyAuto: true, selector: '#correct' });
+      expect(passing.pass).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  });
 });

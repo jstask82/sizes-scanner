@@ -47,7 +47,7 @@ Measurement & Formatting:
   --tolerance <px>        Max allowed error in px for fitting & --check drift (default: 1)
   --densities <list>      Comma-separated DPRs for derived widths (default: 1,2)
   --selector <css>        CSS selector for images to inspect (default: img)
-  --include-lazy-auto     Audit sizes="auto" images in --check mode (default: false)
+  --include-lazy-auto     Require and audit fallback sizes after auto (default: false)
 
 Output:
   --json                  Print machine-readable JSON output

@@ -38,7 +38,10 @@ const formatImageBlock = (image: ScannedImage, index: number, color: boolean): s
   const srcLine = image.src ? `    src:       ${ansi('90', image.src, color)}` : undefined;
   const currentLine =
     image.currentSizes !== null ? `    current:   sizes="${image.currentSizes}"` : undefined;
-  const suggestedLine = `    suggested: ${ansi('36', `sizes="${image.suggestedSizes}"`, color)}`;
+  const preserveAuto = image.loading?.toLowerCase() === 'lazy' &&
+    /^auto(?:,|$)/i.test(image.currentSizes?.trim() ?? '') && image.audit.issues.length > 0;
+  const suggestedValue = `${preserveAuto ? 'auto, ' : ''}${image.suggestedSizes}`;
+  const suggestedLine = `    suggested: ${ansi('36', `sizes="${suggestedValue}"`, color)}`;
   const widthsLine = `    widths:    [${image.suggestedWidths.join(', ')}] (max 1x: ${image.suggestedMaxWidth}px, fit err: ${image.fitMaxError.toFixed(2)}px)`;
   const issueLines = image.audit.issues.map(
     (issue) => `    ${ansi('31', `✗ ${issue}`, color)}`,

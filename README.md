@@ -1,6 +1,6 @@
 # sizes-scanner
 
-Playwright CLI tool and TypeScript library that scans live web pages across viewports, pinpoints exact layout breakpoints via adaptive binary search, and suggests accurate HTML `sizes` and responsive `srcset` `widths` attributes — plus a `--check` CI mode to catch drift and unreachable `sizes` entries.
+Playwright CLI tool and TypeScript library that scans live web pages across viewports, detects layout breakpoints through adaptive sampling, and suggests HTML `sizes` and responsive `srcset` `widths` attributes — plus a `--check` CI mode to catch drift and unreachable `sizes` entries.
 
 Writing and maintaining `sizes` attributes by hand is notoriously error-prone: forget to divide grid gaps by the column count, tweak a container's padding, or order `min-width` queries backwards, and browsers silently download images that are either blurry or twice as large as needed.
 
@@ -23,7 +23,7 @@ http://localhost:4321/djs (6 images, 86 viewports)
 
 ## Features
 
-- **Adaptive Breakpoint Discovery**: Sweeps viewports (`320px..1920px`) and runs batched binary search to pinpoint exact `1px` breakpoint transitions — including non-standard `clamp()` and container `max-width` knees.
+- **Adaptive Breakpoint Discovery**: Sweeps viewports (`320px..1920px`) and refines detected layout transitions, including `clamp()` and container `max-width` knees. Narrow changes between sampled viewports can be missed; use `extraViewports` for known breakpoints.
 - **Clean Piecewise-Linear `sizes` Synthesis**: Fits globally minimal linear segments and snaps to readable CSS expressions (`560px`, `45vw`, `calc(100vw - 32px)`, `calc((100vw - 128px) / 3)`). Supports `--unit px` (default) and `--unit rem`.
 - **Responsive `widths` & `maxWidth` Derivation**: Derive compact `1x`/`2x` `srcset` width arrays and exact maximum 1x pixel widths directly from `sizes` as a single source of truth.
 - **CI Audit Mode (`--check`) & Playwright Matcher**: Validate existing `sizes` attributes against real browser layouts using `@csstools/*` parsers, catch shadowed/unreachable media queries, and fail CI on drift.
@@ -31,6 +31,24 @@ http://localhost:4321/djs (6 images, 86 viewports)
 - **Scrollbar-Independent**: Suppresses scrollbar gutters during measurement so results are deterministic across macOS, Linux, and Windows CI.
 
 ## Quick Start
+
+Requires Node.js 22 or later.
+
+### Install in a project
+
+Once `sizes-scanner` is available from your npm registry, install it as a development dependency and install Playwright's Chromium browser:
+
+```bash
+npm install --save-dev sizes-scanner
+npx playwright install chromium
+
+# Scan a running site and fail if issues are found
+npx sizes-scanner http://localhost:4321 --check
+```
+
+For a Playwright test suite, also install `@playwright/test` and use the matcher shown below. The site to scan must be running and reachable when the command or test runs.
+
+### Run from the repository
 
 ```bash
 pnpm install
@@ -208,7 +226,9 @@ At least one positional `<url>` or `--sitemap <url>` must be provided.
 | `--tolerance <px>` | `1` | Maximum allowed difference (in CSS pixels) between rendered image width and `sizes` evaluation in `--check` mode, and upper bound for linear segment fitting. |
 | `--densities <list>` | `1,2` | Comma-separated device pixel ratios (e.g. `1,2,3`) used when deriving `srcset` `widths`. |
 | `--selector <css>` | `img` | CSS selector specifying which image elements to measure (e.g. `main img` or `.hero`). |
-| `--include-lazy-auto` | `false` | By default, images with `sizes="auto"` are skipped during `--check` auditing. Pass this flag to audit them as well. |
+| `--include-lazy-auto` | `false` | Check the explicit fallback after `auto` on lazy-loaded images against their measured widths. Report a missing or inaccurate fallback and suggest explicit sizes. Without this flag, the fallback is not audited. |
+
+For example, `sizes="auto, (min-width: 600px) 600px, 100vw"` uses the values after `auto` as a fallback when the browser cannot use automatic sizing. With `--include-lazy-auto`, the fallback is checked against the measured layout. If a fallback is missing or inaccurate, the suggested attribute retains `auto` and supplies an explicit alternative. `auto` on an image without `loading="lazy"` is invalid regardless of this flag.
 
 ### Output & General
 
@@ -237,8 +257,10 @@ Passed to `scanPage(page, options)` or `expect(page).toHaveAccurateImageSizes(op
 | `tolerance` | `number` | `1` | Maximum allowed drift in px before an image fails audit. |
 | `densities` | `readonly number[]` | `[1, 2]` | Device pixel ratios for `suggestedWidths`. |
 | `selector` | `string` | `'img'` | CSS selector for images to scan on the page. |
-| `includeLazyAuto` | `boolean` | `false` | Whether to audit images using `sizes="auto"`. |
+| `includeLazyAuto` | `boolean` | `false` | Whether to require and audit an explicit fallback after `auto` on lazy-loaded images. Auto sizes without lazy loading are reported as invalid regardless of this option. |
 | `extraViewports` | `readonly number[]` | `[]` | Additional viewport widths to always include in the measurement pass (e.g. narrow custom breakpoints `< 64px` or CSS framework screens). |
+
+For example, use `await expect(page).toHaveAccurateImageSizes({ includeLazyAuto: true })` to require accurate fallbacks for lazy-loaded `auto` images in a Playwright test.
 
 ## Programmatic Library API
 
