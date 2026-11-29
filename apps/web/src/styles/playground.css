@@ -174,6 +174,36 @@
   gap: 1.08rem;
   padding: 1.15rem 1.25rem 1.25rem;
 }
+.setting-toggle {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--text);
+  font-size: .89rem;
+}
+.setting-toggle input { accent-color: var(--lime); }
+.option-reference {
+  margin-top: 0.4rem;
+  padding-inline-start: 0.125rem;
+  color: var(--quiet);
+  font-size: 0.75rem;
+  line-height: 2.1;
+  overflow-wrap: anywhere;
+}
+.option-reference code {
+  display: inline-block;
+  padding: 0.1rem 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--field);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+.option-default {
+  display: inline-block;
+  color: var(--quiet);
+}
 .field {
   min-width: 0;
   display: grid;
@@ -234,6 +264,7 @@ select:hover {
   font-size: 0.9rem;
 }
 .field-help {
+  padding-inline-start: 0.125rem;
   color: var(--muted);
   font-size: 0.8rem;
   line-height: 1.4;
@@ -346,9 +377,14 @@ select:hover {
   transform: rotate(-45deg) translateY(-1px);
 }
 .status[data-tone='warn'] {
-  color: var(--amber);
-  background: #302920;
-  border-color: #58452e;
+  color: #ffb1aa;
+  background: #382321;
+  border-color: #75413d;
+}
+.status[data-tone='notice'] {
+  color: #a9d2e8;
+  background: #1d2b32;
+  border-color: #375461;
 }
 .image-result + .image-result {
   margin-top: 1.15rem;
@@ -451,6 +487,11 @@ select:hover {
 .astro-example {
   margin-top: 1.15rem;
   padding: 1rem 1.25rem;
+}
+.astro-example > h3 {
+  margin-bottom: 0.52rem;
+  font-size: 0.86rem;
+  font-weight: 500;
 }
 .astro-example p {
   margin-bottom: 0.65rem;

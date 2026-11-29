@@ -26,7 +26,14 @@ async function startPlayground() {
     new FormData(form).get(kind === 'hero' ? 'sizes-mode' : 'card-sizes-mode');
 
   function currentSizes(kind: 'hero' | 'card') {
-    if (sizesMode(kind) === 'auto') return 'auto';
+    if (sizesMode(kind) === 'auto') {
+      if (kind === 'card') {
+        const fallback = new FormData(form).get('card-fallback');
+        if (fallback === 'valid') return `auto, ${cardSizes}`;
+        if (fallback === 'invalid') return 'auto, 100vw';
+      }
+      return 'auto';
+    }
     if (sizesMode(kind) === 'invalid') return '100vw';
     return kind === 'hero' ? exampleSizes : cardSizes;
   }
@@ -74,6 +81,7 @@ async function startPlayground() {
   }
 
   function updateHtml() {
+    byId('card-fallback').hidden = sizesMode('card') !== 'auto';
     preview.setSizes(currentSizes('hero'), currentSizes('card'));
     for (const kind of ['hero', 'card'] as const) {
       const prefix = kind === 'hero' ? 'sizes' : 'card-sizes';
@@ -99,9 +107,11 @@ async function startPlayground() {
     byId('results').setAttribute('aria-busy', 'true');
     setStatus('Scanning …');
     try {
-      const result = await measurement.scan(heroSizes, cardSizes, [1, 2], 'px');
+      const unit = new FormData(form).get('unit') === 'rem' ? 'rem' : 'px';
+      const densities = String(new FormData(form).get('densities')).split(',').map(Number);
+      const result = await measurement.scan(heroSizes, cardSizes, densities, unit, byId<HTMLInputElement>('require-srcset').checked, byId<HTMLInputElement>('require-auto-fallback').checked);
       if (scanRevision !== revision) return;
-      if (result.images.length) showResults(result.images, result.measuredViewports.length);
+      if (result.images.length) showResults(result.images, result.measuredViewports.length, densities);
       else {
         setStatus('No visible image', 'warn');
         showMessage('The image has no width across the measurement range. Check its CSS rules.');
@@ -145,6 +155,12 @@ async function startPlayground() {
     updateHtml();
     changed();
   });
+  for (const input of form.querySelectorAll<HTMLInputElement>('[name="unit"], [name="densities"], [name="card-fallback"], #require-srcset, #require-auto-fallback')) {
+    input.addEventListener('change', () => {
+      updateHtml();
+      changed();
+    });
+  }
   form.addEventListener('submit', (event) => {
     event.preventDefault();
   });

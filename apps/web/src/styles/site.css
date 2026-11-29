@@ -135,6 +135,7 @@ pre {
   letter-spacing: -0.045em;
   font-size: 1.32rem;
   text-decoration: none;
+  line-height: 0.8;
 }
 .version {
   font: 0.74rem/1 var(--mono);
@@ -181,7 +182,7 @@ h1 {
   font-family: 'Familjen Grotesk Variable', sans-serif;
   font-size: clamp(2.6rem, 4.35vw, 4.05rem);
   font-weight: 590;
-  line-height: 1.02;
+  line-height: 1;
   letter-spacing: -0.025em;
 }
 h1 > span {
@@ -220,7 +221,6 @@ h2 {
   gap: 0.65rem;
   font-size: 1.03rem;
   font-weight: 590;
-  letter-spacing: -0.027em;
 }
 .panel-heading h2 > svg {
   color: var(--lime);

@@ -20,7 +20,8 @@ export async function createMeasurement(
     <style>
       *{box-sizing:border-box}html,body{margin:0;overflow:hidden}
       body{background:#f3f5f1;color:#17231c;font-family:system-ui,sans-serif;padding-bottom:24px}
-      .example-header{padding:20px 24px;border-bottom:1px solid #dce2d9;display:flex;justify-content:space-between;font-size:13px;font-weight:700;letter-spacing:.04em}
+      .example-header{padding:20px 24px;border-bottom:1px solid #dce2d9;display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;letter-spacing:.04em}
+      .example-brand{display:flex;align-items:center;gap:8px}.example-logo{width:28px;height:28px;object-fit:cover;border-radius:5px}
       .example-intro{padding:32px 0 20px}
       .example-intro small{color:#62766a;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
       .example-intro h1{margin:8px 0;font-size:clamp(22px,3vw,40px);letter-spacing:-.05em}
@@ -40,7 +41,7 @@ export async function createMeasurement(
       @media(max-width:639px){.example-header{padding-block:12px}.example-intro{padding-block:20px 16px}}
     </style>
     <style id="layout-style"></style></head><body>
-    <header class="example-header"><span>ALMOST OUTDOORS</span><span>EXPLORE &nbsp; ABOUT</span></header>
+    <header class="example-header"><span class="example-brand"><img class="example-logo" src="${import.meta.env.BASE_URL}images/alpine-pixel-logo.png" width="112" height="112" alt="" />ALMOST OUTDOORS</span><span>EXPLORE &nbsp; ABOUT</span></header>
     <main class="layout">
       <div class="example-intro"><small>An entirely fictional field guide</small><h1>Nature, with a little help from AI.</h1><p>All the views. None of the hiking.</p></div>
       <img class="image" alt="">
@@ -94,16 +95,16 @@ export async function createMeasurement(
     },
     getLayoutHtml() {
       const children = [...layout.children].map((child) => '  ' + child.outerHTML);
-      return ['<main class="layout">', ...children, '</main>'].join('\n');
+      return [doc.querySelector('.example-header')!.outerHTML, '<main class="layout">', ...children, '</main>'].join('\n');
     },
     getContentHeight() {
       return Math.ceil(doc.body.getBoundingClientRect().height);
     },
     measure,
-    async scan(heroSizes: string, cardSizes: string, densities: number[], unit: SizeUnit) {
+    async scan(heroSizes: string, cardSizes: string, densities: number[], unit: SizeUnit, requireSrcset: boolean, requireAutoFallback: boolean) {
       image.setAttribute('sizes', heroSizes);
       cardImage.setAttribute('sizes', cardSizes);
-      const images = [...layout.querySelectorAll('img')];
+      const images = [...doc.querySelectorAll('img')];
       const describeImage = (element: HTMLImageElement, index: number) => ({
         id: String(index),
         selector: element.className ? `.${element.className.split(/\s+/).join('.')}` : `img:nth-of-type(${index + 1})`,
@@ -124,6 +125,8 @@ export async function createMeasurement(
           maxViewport: viewportRange.max,
           densities,
           unit,
+          requireSrcset,
+          requireAutoFallback,
           rootFontSize,
         },
       );

@@ -29,9 +29,53 @@ async function openPlayground(t, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   t.after(() => page.close());
   await page.goto(`http://127.0.0.1:${server.port}`);
-  await page.getByRole('status').filter({ hasText: '2 images detected' }).waitFor();
+  await page.getByRole('status').filter({ hasText: '3 images detected' }).waitFor();
   return page;
 }
+
+test('checks auto fallbacks and updates widths for selected pixel densities', async (t) => {
+  const page = await openPlayground(t, 1280);
+  const card = page.locator('.image-result[data-selector=".card-image"]');
+  await page.getByRole('group', { name: 'Card sizes attribute' }).getByLabel('Auto', { exact: true }).check();
+  await page.getByLabel('Require auto fallback').check();
+  await card.locator('[data-image-status]').filter({ hasText: 'Warning: Attribute missing' }).waitFor();
+  assert.match(await card.locator('[data-audit-note]').textContent(), /no fallback/i);
+  assert.match(await card.locator('[data-suggested-sizes]').textContent(), /^sizes="auto,/);
+  assert.match(await card.locator('[data-astro-example]').textContent(), /deriveWidthsFromSizes\(fallbackSizes\)/);
+  await page.getByRole('group', { name: 'Card auto fallback' }).getByLabel('Valid', { exact: true }).check();
+  await card.locator('[data-image-status]').filter({ hasText: 'Attribute matches' }).waitFor();
+  await page.getByRole('group', { name: 'Card auto fallback' }).getByLabel('Invalid').check();
+  await card.locator('[data-image-status]').filter({ hasText: 'Warning: Drift detected' }).waitFor();
+  assert.match(await card.locator('[data-audit-note]').textContent(), /fallback specifies.*Browsers that use auto/);
+  await page.getByLabel('Require auto fallback').uncheck();
+  await card.locator('[data-image-status]').filter({ hasText: 'Warning: Drift detected' }).waitFor();
+  await page.getByRole('radio', { name: '1x / 2x / 3x' }).check();
+  await page.waitForFunction(() => document.querySelector('.image-result[data-selector=".card-image"] [data-astro-example]')?.textContent?.includes('densities: [1, 2, 3]'));
+  const widths = JSON.parse(await card.locator('[data-suggested-widths]').textContent());
+  assert.equal(Math.max(...widths), 1725);
+  assert.match(await page.locator('#layout-html').textContent(), /sizes="auto, 100vw"/);
+});
+
+test('updates units and detects missing srcsets when enabled', async (t) => {
+  const page = await openPlayground(t, 1280);
+  const logo = page.locator('.image-result[data-selector=".example-logo"]');
+  assert.equal(await logo.locator('[data-image-status]').textContent(), 'Notice: srcset missing');
+  assert.equal(await logo.locator('[data-image-status]').getAttribute('data-tone'), 'notice');
+  assert.match(await logo.locator('[data-audit-note]').textContent(), /No srcset found/);
+  assert.match(await logo.locator('.astro-example').textContent(), /SVG logo/);
+  assert.equal(await logo.locator('[data-astro-example]').count(), 0);
+  await page.getByRole('radio', { name: 'rem', exact: true }).check();
+  await page.waitForFunction(() => document.querySelector('[data-suggested-sizes]')?.textContent?.includes('rem'));
+  await page.getByLabel('Flag missing srcset').check();
+  await page.getByRole('status').filter({ hasText: '3 images detected · 1 with issues' }).waitFor();
+  assert.equal(await page.locator('.image-result[data-selector=".example-logo"] [data-image-status]').textContent(), 'Warning: srcset missing');
+  assert.equal(await logo.locator('[data-image-status]').getAttribute('data-tone'), 'warn');
+  assert.equal(await page.frameLocator('#preview-frame-host iframe').locator('.example-logo').getAttribute('srcset'), null);
+  assert.match(await page.locator('#layout-html').textContent(), /class="example-logo"/);
+  await page.getByRole('button', { name: 'Reset settings' }).click();
+  await page.getByRole('status').filter({ hasText: '3 images detected', hasNotText: 'with issues' }).waitFor();
+  assert.ok(await page.frameLocator('#preview-frame-host iframe').locator('.image').getAttribute('srcset'));
+});
 
 test('measures the image on both sides of its maximum-width breakpoint', async (t) => {
   const page = await openPlayground(t, 390);
@@ -54,7 +98,7 @@ test('switches between auto, valid and mismatched sizes with real image variants
   const status = page.getByRole('status');
   const heroResult = page.locator('.image-result[data-selector=".image"]');
   const cardResult = page.locator('.image-result[data-selector=".card-image"]');
-  assert.equal(await page.locator('.image-result').count(), 2);
+  assert.equal(await page.locator('.image-result').count(), 3);
   assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
   assert.equal(await cardResult.locator('[data-max-width]').textContent(), '575CSS px');
   assert.match(await cardResult.locator('[data-suggested-sizes]').textContent(), /min-width: 640px/);
@@ -111,34 +155,34 @@ test('switches between auto, valid and mismatched sizes with real image variants
   await sizes.getByLabel('Auto', { exact: true }).check();
   assert.equal(await frame.locator('.image').getAttribute('sizes'), 'auto');
   assert.equal(await page.locator('#sizes-value').textContent(), 'sizes="auto"');
-  await status.filter({ hasText: '2 images detected · 1 with issues' }).waitFor();
-  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Invalid attribute');
+  await status.filter({ hasText: '3 images detected · 1 with issues' }).waitFor();
+  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Warning: Invalid attribute');
   assert.match(await heroResult.locator('[data-audit-note]').textContent(), /requires loading="lazy"/);
   assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
   await sizes.getByLabel('Invalid', { exact: true }).check();
   assert.equal(await frame.locator('.image').getAttribute('sizes'), '100vw');
   assert.equal(await page.locator('#sizes-value').textContent(), 'sizes="100vw"');
-  await status.filter({ hasText: '2 images detected · 1 with issues' }).waitFor();
-  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Drift detected');
+  await status.filter({ hasText: '3 images detected · 1 with issues' }).waitFor();
+  assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Warning: Drift detected');
   assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
   assert.equal(await heroResult.locator('[data-drift]').textContent(), '960px');
   await sizes.getByLabel('Valid', { exact: true }).check();
   assert.match(await page.locator('#sizes-value').textContent(), /min-width: 1024px/);
-  await status.filter({ hasText: '2 images detected' }).waitFor();
+  await status.filter({ hasText: '3 images detected' }).waitFor();
   assert.equal(await heroResult.locator('[data-drift]').textContent(), '0px');
   await cardSizes.getByLabel('Auto', { exact: true }).check();
   assert.equal(await frame.locator('.card-image').getAttribute('sizes'), 'auto');
   assert.equal(await frame.locator('.image').getAttribute('sizes'), '(min-width: 1024px) 960px,\ncalc(100vw - 64px)');
   assert.equal(await page.locator('#card-sizes-value').textContent(), 'sizes="auto"');
-  await status.filter({ hasText: '2 images detected' }).waitFor();
+  await status.filter({ hasText: '3 images detected' }).waitFor();
   assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Attribute matches');
   assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Automatic image width');
   await cardSizes.getByLabel('Invalid', { exact: true }).check();
-  await status.filter({ hasText: '2 images detected · 1 with issues' }).waitFor();
+  await status.filter({ hasText: '3 images detected · 1 with issues' }).waitFor();
   assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Attribute matches');
-  assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Drift detected');
+  assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Warning: Drift detected');
   await sizes.getByLabel('Invalid', { exact: true }).check();
-  await status.filter({ hasText: '2 images detected · 2 with issues' }).waitFor();
+  await status.filter({ hasText: '3 images detected · 2 with issues' }).waitFor();
   const srcset = await frame.locator('.image').getAttribute('srcset');
   assert.match(srcset, /\/images\/alpine-ridge-400\.webp 400w/);
   const variants = await page.evaluate(async (srcset) => {
@@ -159,7 +203,7 @@ test('switches between auto, valid and mismatched sizes with real image variants
     assert.deepEqual(built, source);
   }
   await page.getByRole('button', { name: 'Reset settings' }).click();
-  await page.getByRole('status').filter({ hasText: '2 images detected' }).waitFor();
+  await page.getByRole('status').filter({ hasText: '3 images detected' }).waitFor();
   assert.equal(await heroResult.locator('[data-max-width]').textContent(), '960CSS px');
   assert.equal(await cardSizes.getByLabel('Valid', { exact: true }).isChecked(), true);
   await page.evaluate(() => {
@@ -170,7 +214,7 @@ test('switches between auto, valid and mismatched sizes with real image variants
       '[name="card-sizes-mode"][value="valid"]',
     ]) document.querySelector(selector).click();
   });
-  await status.filter({ hasText: '2 images detected' }).waitFor();
+  await status.filter({ hasText: '3 images detected' }).waitFor();
   assert.equal(await heroResult.locator('[data-image-status]').textContent(), 'Attribute matches');
   assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
 });

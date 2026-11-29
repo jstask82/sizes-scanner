@@ -2,39 +2,121 @@
 import Icon from './Icon.astro';
 import { exampleCss } from '../lib/example';
 ---
+
 <section class="config-panel" aria-labelledby="config-title">
   <div class="panel-heading section-heading">
-    <h2 id="config-title"><Icon name="sliders" />Settings</h2>
-    <button class="icon-button" type="button" id="reset" title="Reset settings" aria-label="Reset settings"><Icon name="reset" size={15}/></button>
+    <h2 id="config-title">
+      <Icon name="sliders" />
+      Settings
+    </h2>
+    <button
+      class="icon-button"
+      type="button"
+      id="reset"
+      title="Reset settings"
+      aria-label="Reset settings"
+    >
+      <Icon name="reset" size={15} />
+    </button>
   </div>
   <form id="config" class="panel config-form">
+    <fieldset class="field sizes-field">
+      <legend>Output unit</legend>
+      <div class="sizes-options">
+        <label>
+          <input type="radio" name="unit" value="px" checked />
+          <span>px</span>
+        </label>
+        <label>
+          <input type="radio" name="unit" value="rem" />
+          <span>rem</span>
+        </label>
+      </div>
+      <p class="option-reference">CLI <code>--unit</code> · API <code>unit</code> <span class="option-default">Default: px</span></p>
+    </fieldset>
+    <fieldset class="field sizes-field">
+      <legend>Pixel densities</legend>
+      <div class="sizes-options">
+        {['1', '1,2', '1,2,3'].map((value) => (
+          <label><input type="radio" name="densities" value={value} checked={value === '1,2'} /><span>{value.split(',').map((density) => `${density}x`).join(' / ')}</span></label>
+        ))}
+      </div>
+      <p class="option-reference">CLI <code>--densities</code> · API <code>densities</code> <span class="option-default">Default: 1x / 2x</span></p>
+    </fieldset>
+    <div>
+      <label class="setting-toggle">
+        <input type="checkbox" id="require-srcset" /> Flag missing <code>srcset</code>
+      </label>
+      <p class="option-reference">CLI <code>--require-srcset</code> · API <code>requireSrcset</code> <span class="option-default">Default: off</span></p>
+    </div>
+    <div>
+      <label class="setting-toggle">
+        <input type="checkbox" id="require-auto-fallback" /> Require <code>auto</code> fallback
+      </label>
+      <p class="option-reference">CLI <code>--require-auto-fallback</code> · API <code>requireAutoFallback</code> <span class="option-default">Default: off</span></p>
+    </div>
     <fieldset class="field sizes-field" id="sizes" aria-describedby="sizes-description">
-      <legend>Hero <code>sizes</code> attribute</legend>
+      <legend>
+        Hero <code>sizes</code> attribute
+      </legend>
       <div class="sizes-options">
         {['auto', 'valid', 'invalid'].map((value) => (
-          <label><input type="radio" name="sizes-mode" value={value} checked={value === 'valid'} /><span>{value === 'auto' ? 'Auto' : value === 'valid' ? 'Valid' : 'Invalid'}</span></label>
+          <label>
+            <input type="radio" name="sizes-mode" value={value} checked={value === 'valid'} />
+            <span>{value === 'auto' ? 'Auto' : value === 'valid' ? 'Valid' : 'Invalid'}</span>
+          </label>
         ))}
       </div>
       <pre class="sizes-value"><code id="sizes-value"></code></pre>
       <p id="sizes-description" class="field-help"></p>
     </fieldset>
     <fieldset class="field sizes-field" id="card-sizes" aria-describedby="card-sizes-description">
-      <legend>Card <code>sizes</code> attribute</legend>
+      <legend>
+        Card <code>sizes</code> attribute
+      </legend>
       <div class="sizes-options">
         {['auto', 'valid', 'invalid'].map((value) => (
-          <label><input type="radio" name="card-sizes-mode" value={value} checked={value === 'valid'} /><span>{value === 'auto' ? 'Auto' : value === 'valid' ? 'Valid' : 'Invalid'}</span></label>
+          <label>
+            <input type="radio" name="card-sizes-mode" value={value} checked={value === 'valid'} />
+            <span>{value === 'auto' ? 'Auto' : value === 'valid' ? 'Valid' : 'Invalid'}</span>
+          </label>
         ))}
       </div>
       <pre class="sizes-value"><code id="card-sizes-value"></code></pre>
       <p id="card-sizes-description" class="field-help"></p>
     </fieldset>
+    <fieldset class="field sizes-field" id="card-fallback" hidden>
+      <legend>Card <code>auto</code> fallback</legend>
+      <div class="sizes-options">
+        {['none', 'valid', 'invalid'].map((value) => (
+          <label><input type="radio" name="card-fallback" value={value} checked={value === 'none'} /><span>{value === 'none' ? 'None' : value === 'valid' ? 'Valid' : 'Invalid'}</span></label>
+        ))}
+      </div>
+      <p class="field-help">Used when the browser cannot resolve <code>auto</code>.</p>
+    </fieldset>
     <div class="field">
-      <div class="field-heading"><h3 class="field-title" id="layout-css-label">Layout CSS</h3><span class="field-meta">CSS</span></div>
-      <pre class="layout-html" aria-labelledby="layout-css-label"><code id="layout-css">{exampleCss}</code></pre>
+      <div class="field-heading">
+        <h3 class="field-title" id="layout-css-label">
+          Layout CSS
+        </h3>
+        <span class="field-meta">CSS</span>
+      </div>
+      <pre
+        class="layout-html"
+        aria-labelledby="layout-css-label"
+      ><code id="layout-css">{exampleCss}</code></pre>
     </div>
     <div class="field">
-      <div class="field-heading"><h3 class="field-title" id="layout-html-label">Component HTML</h3><span class="field-meta">HTML</span></div>
-      <pre class="layout-html" aria-labelledby="layout-html-label"><code id="layout-html"></code></pre>
+      <div class="field-heading">
+        <h3 class="field-title" id="layout-html-label">
+          Component HTML
+        </h3>
+        <span class="field-meta">HTML</span>
+      </div>
+      <pre
+        class="layout-html"
+        aria-labelledby="layout-html-label"
+      ><code id="layout-html"></code></pre>
     </div>
   </form>
 </section>

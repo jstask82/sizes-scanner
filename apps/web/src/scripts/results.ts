@@ -8,10 +8,13 @@ const statusLabels = {
   invalid: 'Invalid attribute',
   missing: 'Attribute missing',
   'no-sizes': 'Suggestion ready',
+  'missing-srcset': 'srcset missing',
   auto: 'Automatic image width',
 } as const;
 
-function explainAudit({ audit }: ScannedImage): string {
+function explainAudit({ audit, currentSizes, loading }: ScannedImage): string {
+  if (audit.status === 'missing-srcset')
+    return 'No srcset found. Use the suggested widths to create responsive image variants.';
   if (audit.status === 'invalid' && audit.issues.includes('sizes="auto" requires loading="lazy"'))
     return 'sizes="auto" requires loading="lazy". This image loads eagerly.';
   if (audit.status === 'invalid')
@@ -23,11 +26,16 @@ function explainAudit({ audit }: ScannedImage): string {
       '”. Check their order and conditions.'
     );
   if (audit.status === 'missing')
-    return 'The srcset is missing a sizes attribute. You can use the suggested value.';
+    return audit.issues.some((issue) => issue.includes('fallback'))
+      ? 'The auto value has no fallback. Use the suggested sizes attribute for browsers that need one.'
+      : 'The srcset is missing a sizes attribute. You can use the suggested value.';
   if (audit.status === 'auto')
     return 'The browser determines the slot width for this lazy-loaded image. The suggestion provides an explicit alternative.';
   if (audit.status === 'drift' && audit.worstDrift) {
     const { viewport, renderedWidth, predictedWidth } = audit.worstDrift;
+    if (loading?.toLowerCase() === 'lazy' && /^auto,/i.test(currentSizes?.trim() ?? '')) {
+      return `At a viewport width of ${viewport} px, the image is ${formatWidth(renderedWidth)} px wide, but the fallback specifies ${formatWidth(predictedWidth)} px. Browsers that use auto use the rendered width instead.`;
+    }
     return `At a viewport width of ${viewport} px, the image is ${formatWidth(renderedWidth)} px wide. Your sizes attribute specifies ${formatWidth(predictedWidth)} px.`;
   }
   return '';
@@ -56,7 +64,7 @@ function setMetric(root: HTMLElement, name: string, value: number | undefined, u
   }
 }
 
-export function showResults(images: readonly ScannedImage[], count: number) {
+export function showResults(images: readonly ScannedImage[], count: number, densities: readonly number[]) {
   const template = byId<HTMLTemplateElement>('image-result-template');
   const content = byId('result-content');
   const issues = images.filter((image) => image.audit.issues.length > 0).length;
@@ -73,15 +81,17 @@ export function showResults(images: readonly ScannedImage[], count: number) {
   );
   const cards = images.map((image, index) => {
     const card = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
-    const name = image.selector === '.image' ? 'Hero image' : image.selector === '.card-image' ? 'Card image' : image.selector;
+    const name = image.selector === '.image' ? 'Hero image' : image.selector === '.card-image' ? 'Card image' : image.selector === '.example-logo' ? 'Logo' : image.selector;
     card.dataset.selector = image.selector;
     card.querySelector('[data-image-name]')!.textContent = name;
     card.querySelector('[data-image-alt]')!.textContent = image.alt || image.src;
     const status = card.querySelector<HTMLElement>('[data-image-status]')!;
-    status.textContent = statusLabels[image.audit.status];
-    status.dataset.tone = image.audit.issues.length ? 'warn' : 'good';
+    status.textContent = image.audit.issues.length
+      ? `Warning: ${statusLabels[image.audit.status]}`
+      : image.warnings.length ? 'Notice: srcset missing' : statusLabels[image.audit.status];
+    status.dataset.tone = image.audit.issues.length ? 'warn' : image.warnings.length ? 'notice' : 'good';
     const note = card.querySelector<HTMLElement>('[data-audit-note]')!;
-    note.textContent = explainAudit(image);
+    note.textContent = [explainAudit(image), ...image.warnings].filter(Boolean).join(' ');
     note.hidden = !note.textContent;
     setMetric(card, 'max-width', image.suggestedMaxWidth, 'CSS px');
     setMetric(card, 'variant-count', image.suggestedWidths.length);
@@ -101,10 +111,11 @@ export function showResults(images: readonly ScannedImage[], count: number) {
     copyWidths.setAttribute('aria-label', `Copy ${name} srcset widths`);
     const astro = card.querySelector<HTMLElement>('[data-astro-example]')!;
     astro.id = `astro-example-${index}`;
-    const importName = image.selector === '.image' ? 'heroImage' : image.selector === '.card-image' ? 'cardImage' : 'myImage';
-    const className = image.selector === '.image' ? 'image' : image.selector === '.card-image' ? 'card-image' : '';
+    const importName = image.selector === '.image' ? 'heroImage' : image.selector === '.card-image' ? 'cardImage' : image.selector === '.example-logo' ? 'logoImage' : 'myImage';
+    const className = image.selector === '.image' ? 'image' : image.selector === '.card-image' ? 'card-image' : image.selector === '.example-logo' ? 'example-logo' : '';
     const loading = image.loading?.toLowerCase();
     const isHero = image.selector === '.image';
+    const hasAutoSuggestion = image.suggestedSizes.startsWith('auto, ');
     astro.textContent = [
       '---',
       isHero ? "import { getImage, Image } from 'astro:assets';" : "import { Image } from 'astro:assets';",
@@ -113,8 +124,8 @@ export function showResults(images: readonly ScannedImage[], count: number) {
         : "import { deriveWidthsFromSizes } from 'sizes-scanner';",
       `import ${importName} from '../assets/your-image.jpg';`,
       '',
-      `const sizes = ${JSON.stringify(image.suggestedSizes)};`,
-      'const widths = deriveWidthsFromSizes(sizes);',
+      ...(hasAutoSuggestion ? [`const fallbackSizes = ${JSON.stringify(image.suggestedSizes.slice(6))};`, "const sizes = `auto, ${fallbackSizes}`;"] : [`const sizes = ${JSON.stringify(image.suggestedSizes)};`]),
+      densities.join(',') === '1,2' ? `const widths = deriveWidthsFromSizes(${hasAutoSuggestion ? 'fallbackSizes' : 'sizes'});` : `const widths = deriveWidthsFromSizes(${hasAutoSuggestion ? 'fallbackSizes' : 'sizes'}, { densities: [${densities.join(', ')}] });`,
       ...(isHero ? [
         'const maxWidth = deriveMaxWidthFromSizes(sizes);',
         'const placeholder = await getImage({',
@@ -155,10 +166,18 @@ export function showResults(images: readonly ScannedImage[], count: number) {
     ].join('\n');
     card.querySelector('[data-astro-help]')!.textContent =
       (isHero ? `The maximum rendered width (${image.suggestedMaxWidth} CSS px) determines the AVIF background width. Depending on timing and browser heuristics, the placeholder may be reported as the LCP image instead of a srcset candidate. ` : '') +
-      `Replace the import with your image, using a source at least ${Math.max(...image.suggestedWidths)} px wide to generate every listed srcset width.`;
+      `Use an image at least ${Math.max(...image.suggestedWidths)} px wide to generate every listed srcset width.`;
     const copyAstro = card.querySelector<HTMLButtonElement>('[data-copy-kind="astro"]')!;
     copyAstro.dataset.copy = astro.id;
     copyAstro.setAttribute('aria-label', `Copy ${name} Astro example`);
+    if (image.selector === '.example-logo') {
+      const notes = card.querySelector<HTMLElement>('.astro-example')!;
+      const heading = document.createElement('h3');
+      heading.textContent = 'Usage notes';
+      const explanation = document.createElement('p');
+      explanation.textContent = 'This logo is a raster image, so srcset variants can help serve an appropriate resolution. An SVG logo scales without raster variants, so requiring srcset for an SVG may flag an intentional choice.';
+      notes.replaceChildren(heading, explanation);
+    }
     const rows = image.segments.map((segment) => {
       const row = document.createElement('tr');
       row.insertCell().textContent = `${segment.startViewport}–${segment.endViewport} px`;
