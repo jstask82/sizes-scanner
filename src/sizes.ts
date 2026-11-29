@@ -58,7 +58,7 @@ export interface DeriveWidthsOptions extends SizesOptions {
   readonly minViewport?: number;
   /** Device pixel ratios to generate width candidates for. Defaults to `[1, 2]`. */
   readonly densities?: readonly number[];
-  /** Minimum multiplicative step between kept widths (smaller close neighbors coalesce upward). Defaults to `1.25`. */
+  /** Minimum multiplicative step between optional intermediate widths. Defaults to `1.25`. */
   readonly minStepRatio?: number;
   /** Maximum multiplicative gap between consecutive widths before inserting geometric steps. Defaults to `1.6`. */
   readonly maxStepRatio?: number;
@@ -558,36 +558,40 @@ export const deriveWidthsFromSizes = (
   assertAllEntriesReachable(sizes, unreachableEntries);
 
   const viewportBounds: readonly Interval[] = [[minViewport, maxViewport]];
-  const cssWidths = segments.flatMap(({ intervals, evaluate, usesVw }) =>
+  const ranges = segments.flatMap(({ intervals, evaluate, usesVw }) =>
     intersectIntervalSets(intervals, viewportBounds).flatMap(([lo, hi]) => {
-      const endpoints = usesVw ? [evaluate(lo), evaluate(hi)] : [evaluate(lo)];
-      return endpoints.map((width) => Math.ceil(width)).filter((width) => width > 0);
+      const first = evaluate(lo);
+      const last = usesVw ? evaluate(hi) : first;
+      return densities.flatMap((density) => {
+        const min = Math.ceil(Math.min(first, last) * density);
+        const max = Math.ceil(Math.max(first, last) * density);
+        return min > 0 && max > 0 ? [{ min, max }] : [];
+      });
     }),
   );
 
-  const sortedCandidates = [
-    ...new Set(
-      cssWidths.flatMap((width) =>
-        densities.map((density) => Math.ceil(width * density)).filter((scaled) => scaled > 0),
-      ),
-    ),
-  ].toSorted((a, b) => a - b);
-
-  if (sortedCandidates.length === 0) {
+  if (ranges.length === 0) {
     throw new Error(`Could not derive responsive widths from sizes: "${sizes}"`);
   }
 
-  const coalesced = sortedCandidates.reduceRight<readonly number[]>((kept, width) => {
-    const nextLarger = kept[0];
-    return nextLarger === undefined || nextLarger / width >= minStepRatio
-      ? [width, ...kept]
-      : kept;
+  // Fixed sizes must retain the exact candidates for every selected density.
+  const fixedWidths = new Set(ranges.filter(({ min, max }) => min === max).map(({ min }) => min));
+  const candidates = [...new Set(ranges.flatMap(({ min, max }) =>
+    min === max ? [min] : [min, ...fillWidthGap(min, max, maxStepRatio)],
+  ))].toSorted((a, b) => a - b);
+  const coalesced = candidates.reduceRight<readonly number[]>((kept, width) => {
+    const next = kept[0];
+    return fixedWidths.has(width) || next === undefined || next / width >= minStepRatio
+      ? [width, ...kept] : kept;
   }, []);
-
-  const filled = coalesced.reduce<readonly number[]>((acc, width) => {
-    const prev = acc.at(-1);
-    return prev === undefined ? [width] : [...acc, ...fillWidthGap(prev, width, maxStepRatio)];
-  }, []);
-
-  return [...new Set(filled)].toSorted((a, b) => a - b);
+  // Coalescing can widen a gap; fill it only inside an actual variable range.
+  const filled = ranges.flatMap(({ min, max }) => {
+    if (min === max) return [];
+    const inRange = coalesced.filter((width) => width >= min && width < max);
+    const upper = coalesced.find((width) => width >= max) ?? max;
+    const anchors = [min, ...inRange.filter((width) => width > min), upper];
+    return anchors.flatMap((width, index) => index === 0 ? [] : fillWidthGap(anchors[index - 1]!, width, maxStepRatio))
+      .filter((width) => width <= max);
+  });
+  return [...new Set([...coalesced, ...filled])].toSorted((a, b) => a - b);
 };

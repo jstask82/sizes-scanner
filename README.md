@@ -12,12 +12,12 @@ http://localhost:4321/djs (6 images, 86 viewports)
   [1] "Hero"  OK
     current:   sizes="(min-width: 1245px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)"
     suggested: sizes="(min-width: 1245px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)"
-    widths:    [288, 408, 576, 804, 1120, 1490, 1982] (max 1x: 991px, fit err: 0.01px)
+    widths:    [288, 435, 560, 657, 870, 1120, 1313, 1982] (max 1x: 991px, fit err: 0.01px)
 
   [2] "DJ Card"  DRIFT
     current:   sizes="(min-width: 1344px) 296px, (min-width: 1024px) calc(25vw - 160px), calc(100vw - 48px)"
     suggested: sizes="(min-width: 1344px) 296px, (min-width: 1024px) calc(25vw - 40px), (min-width: 768px) calc((100vw - 128px) / 3), (min-width: 640px) calc(50vw - 48px), calc(100vw - 40px)"
-    widths:    [216, 336, 432, 672, 898, 1198] (max 1x: 599px, fit err: 0.01px)
+    widths:    [216, 296, 336, 432, 592, 599, 820, 1198] (max 1x: 599px, fit err: 0.01px)
     ✗ Max drift 120.0px at 1024px viewport (rendered 216.0px vs sizes 96.0px)
 ```
 
@@ -70,11 +70,11 @@ node dist/cli.js --sitemap https://example.com/sitemap-index.xml --json
 
 ## Real-World Recipes
 
-### 1. Derive LQIP, Preload, or Fallback Image Widths (`deriveMaxWidthFromSizes`)
+### 1. Derive Single-URL Widths for Preloaded Placeholders & LCP Candidates (`deriveMaxWidthFromSizes`)
 
-Responsive `<picture>` elements can adapt across breakpoints, but **single-URL contexts** — such as a CSS `background-image` LQIP placeholder, a `<link rel="preload" as="image">`, a fallback `src`, or a CDN crop request — need **one concrete pixel width** at build time.
+Responsive `<picture>` elements can adapt across breakpoints, but **single-URL contexts** — such as a preloaded low-quality AVIF placeholder (`<link rel="preload" as="image">` + CSS `background-image`), a non-responsive CSS background, or a single CDN crop request — need **one concrete pixel width** at build time. Sizing a hero placeholder to the exact max 1x width avoids heavy upscaling and lets it act as an early **LCP candidate** (depending on browser entropy and timing heuristics) while the full-resolution `srcset` image loads.
 
-Often the largest rendered width isn't on desktop at all: for `(min-width: 1245px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)`, the image is widest just below the `1024px` breakpoint (`1023 - 32 = 991px`). Instead of manually calculating and hardcoding `991`, derive both the LQIP width and `srcset` widths directly from `sizes`:
+Often the largest rendered width isn't on desktop at all: for `(min-width: 1245px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)`, the image is widest just below the `1024px` breakpoint (`1023 - 32 = 991px`). Instead of manually calculating and hardcoding `991`, derive both the max 1x width and `srcset` widths directly from `sizes`:
 
 ```ts
 import { getImage } from 'astro:assets';
@@ -85,25 +85,30 @@ import heroImage from '@/assets/hero.webp';
 const heroSizes = '(min-width: 1245px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)';
 
 // Evaluates every breakpoint interval in first-match order → 991
-const heroLqipWidth = deriveMaxWidthFromSizes(heroSizes);
+const heroMaxWidth = deriveMaxWidthFromSizes(heroSizes);
 
-// Derives compact 1x/2x srcset widths → [288, 408, 576, 804, 1120, 1490, 1982]
+// Derives compact 1x/2x srcset widths → [288, 435, 560, 657, 870, 1120, 1313, 1982]
 const heroWidths = deriveWidthsFromSizes(heroSizes);
 
-const heroLqip = await getImage({
+// Preloadable low-quality AVIF placeholder at max 1x width (can serve as an early LCP candidate)
+const heroPlaceholder = await getImage({
   src: heroImage,
-  width: heroLqipWidth,
-  height: Math.round((heroImage.height / heroImage.width) * heroLqipWidth),
+  width: heroMaxWidth,
+  height: Math.round((heroImage.height / heroImage.width) * heroMaxWidth),
   format: 'avif',
   quality: 'low',
 });
 ```
 
-Whenever your layout or `sizes` string changes, `heroLqipWidth` and `heroWidths` stay in sync automatically — no stale magic numbers left behind.
+Whenever your layout or `sizes` string changes, `heroMaxWidth` and `heroWidths` stay in sync automatically — no stale magic numbers left behind.
 
 ### 2. Generate Optimal `srcset` `widths` Without Guessing (`deriveWidthsFromSizes`)
 
-Manually maintaining `widths={[...]}` arrays next to `sizes` either creates unused oversized variants (slowing down builds and bloating image caches) or leaves large gaps between sizes. `deriveWidthsFromSizes` samples every breakpoint range for `1x` and `2x` (or custom DPRs), coalesces close neighbors upward so images are never upscaled, and inserts geometric midpoints across large gaps:
+Manually maintaining `widths={[...]}` arrays next to `sizes` either creates unused oversized variants (slowing down builds and bloating image caches) or leaves large gaps between sizes. `deriveWidthsFromSizes` samples every breakpoint range for `1x` and `2x` (or custom DPRs), coalesces nearby candidates upward and inserts intermediate widths within variable layout ranges:
+
+For a fixed rendered width, the selected densities determine the candidates directly: `28px` at the default `1x` and `2x` produces `[28, 56]`, without an extra width between them. For a viewport-dependent width such as `calc(100vw - 64px)`, the function adds intermediate widths within the range reached between the configured minimum and maximum viewports.
+
+For example, `(min-width: 800px) 300px, 50vw` combines a fixed width of `300px` with a variable width below `800px`. The fixed width contributes `300px` and `600px` candidates at `1x` and `2x`; the variable range can contribute additional candidates between them. Separate fixed widths do not create intermediate candidates between each other.
 
 ```ts
 import { deriveWidthsFromSizes } from 'sizes-scanner';
@@ -112,13 +117,13 @@ const cardSizes =
   '(min-width: 1344px) 296px, (min-width: 1024px) calc(25vw - 40px), (min-width: 768px) calc((100vw - 128px) / 3), (min-width: 640px) calc(50vw - 48px), calc(100vw - 40px)';
 
 deriveWidthsFromSizes(cardSizes);
-// → [216, 336, 432, 672, 898, 1198]
+// → [216, 296, 336, 432, 592, 599, 820, 1198]
 
 // Include 3x DPR for high-density mobile screens
 deriveWidthsFromSizes('(min-width: 640px) 320px, calc(100vw - 40px)', {
   densities: [1, 2, 3],
 });
-// → [320, 453, 640, 840, 1198, 1797]
+// → [320, 410, 640, 960, 1229, 1797]
 ```
 
 ### 3. Catch CSS / `sizes` Drift Automatically in Playwright CI (`sizesMatchers`)

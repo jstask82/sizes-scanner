@@ -30,8 +30,22 @@ describe('sizes parser, evaluator, linter, and width derivation', () => {
   });
 
   it('derives sorted responsive srcset widths', () => {
-    expect(deriveWidthsFromSizes(HERO_SIZES)).toEqual([288, 408, 576, 804, 1120, 1490, 1982]);
-    expect(deriveWidthsFromSizes(GRID_SIZES)).toEqual([216, 336, 432, 672, 898, 1198]);
+    expect(deriveWidthsFromSizes(HERO_SIZES)).toEqual([288, 435, 560, 657, 870, 1120, 1313, 1982]);
+    expect(deriveWidthsFromSizes(GRID_SIZES)).toEqual([216, 296, 336, 432, 592, 599, 820, 1198]);
+  });
+
+  it('keeps selected densities for fixed widths without filling gaps between fixed sizes', () => {
+    expect(deriveWidthsFromSizes('28px')).toEqual([28, 56]);
+    expect(deriveWidthsFromSizes('28px', { densities: [1, 1.5, 2] })).toEqual([28, 42, 56]);
+    expect(deriveWidthsFromSizes('(min-width: 800px) 300px, 100px')).toEqual([100, 200, 300, 600]);
+  });
+
+  it('adds intermediate candidates within variable ranges', () => {
+    const widths = deriveWidthsFromSizes('100vw', { minViewport: 320, maxViewport: 1920, densities: [1] });
+    expect(widths[0]).toBe(320);
+    expect(widths.at(-1)).toBe(1920);
+    expect(widths.length).toBeGreaterThan(2);
+    for (let i = 1; i < widths.length; i++) expect(widths[i]! / widths[i - 1]!).toBeLessThanOrEqual(1.6);
   });
 
   it('detects unreachable entries caused by shadowing or unsatisfiable conditions', () => {
