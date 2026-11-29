@@ -31,6 +31,24 @@ node dist/cli.js http://localhost:4321 --crawl --max-pages 15 --check --toleranc
 node dist/cli.js --sitemap https://example.com/sitemap-index.xml --json
 ```
 
+## Playwright Test Integration
+
+Use `sizesMatchers` or `scanPage(page, options)` directly on your existing `@playwright/test` `page` fixture (reusing `baseURL`, `webServer`, traces, and auth without launching a second browser):
+
+```ts
+import { test, expect as baseExpect } from '@playwright/test';
+import { sizesMatchers } from 'sizes-scanner/playwright';
+
+const expect = baseExpect.extend(sizesMatchers);
+
+test('responsive image sizes match rendered layout', async ({ page }) => {
+  await page.goto('/djs', { waitUntil: 'networkidle' });
+  await expect(page).toHaveAccurateImageSizes({ tolerance: 1 });
+});
+```
+
+On failure, the matcher reports the exact drift/unreachable entries together with the suggested `sizes` and `widths` values.
+
 ## Development
 
 ```bash

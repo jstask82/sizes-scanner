@@ -1,7 +1,9 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { scanSite } from './scanner.js';
+import { sizesMatchers } from './playwright.js';
+import { scanPage, scanSite } from './scanner.js';
 import { evaluateSizesAtViewport } from './sizes.js';
 
 const SVG_DATA_URI =
@@ -144,5 +146,37 @@ describe('scanSite end-to-end with Playwright', () => {
     expect(fixed?.audit.status).toBe('unreachable');
     expect(fixed?.audit.unreachableEntries).toEqual(['(min-width: 1024px) 200px']);
     expect(fixed?.suggestedSizes).toBe('320px');
+  });
+
+  it('scans an existing Playwright page via scanPage & sizesMatchers and restores viewport/DOM', async () => {
+    const baseUrl = state.baseUrl ?? '';
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1111, height: 777 } });
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+
+      const scanned = await scanPage(page, { tolerance: 2 });
+      expect(scanned.images).toHaveLength(2);
+      expect(page.viewportSize()).toEqual({ width: 1111, height: 777 });
+
+      const leftoverArtifacts = await page.evaluate(
+        () =>
+          document.querySelectorAll('[data-sizes-scanner-id], [data-sizes-scanner-style]').length,
+      );
+      expect(leftoverArtifacts).toBe(0);
+
+      const failMatch = await sizesMatchers.toHaveAccurateImageSizes(page, { tolerance: 2 });
+      expect(failMatch.pass).toBe(false);
+      expect(failMatch.message()).toContain('Drifting card');
+      expect(failMatch.message()).toContain('suggested:');
+
+      const passMatch = await sizesMatchers.toHaveAccurateImageSizes(page, {
+        selector: '.hero',
+        tolerance: 1,
+      });
+      expect(passMatch.pass).toBe(true);
+    } finally {
+      await browser.close();
+    }
   });
 });

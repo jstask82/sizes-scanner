@@ -15,11 +15,9 @@ import {
   type SizeUnit,
 } from './sizes.js';
 
-export interface ScanOptions {
-  readonly urls: readonly string[];
-  readonly crawl?: boolean;
-  readonly sitemap?: string | undefined;
-  readonly maxPages?: number;
+export type PlaywrightPage = Pick<Page, 'url' | 'viewportSize' | 'setViewportSize' | 'evaluate'>;
+
+export interface ScanPageOptions {
   readonly minViewport?: number;
   readonly maxViewport?: number;
   readonly unit?: SizeUnit;
@@ -28,9 +26,24 @@ export interface ScanOptions {
   readonly densities?: readonly number[];
   readonly selector?: string;
   readonly includeLazyAuto?: boolean;
+  readonly extraViewports?: readonly number[];
 }
 
-export type ImageAuditStatus = 'ok' | 'drift' | 'unreachable' | 'invalid' | 'missing' | 'auto' | 'no-sizes';
+export interface ScanOptions extends ScanPageOptions {
+  readonly urls: readonly string[];
+  readonly crawl?: boolean;
+  readonly sitemap?: string | undefined;
+  readonly maxPages?: number;
+}
+
+export type ImageAuditStatus =
+  | 'ok'
+  | 'drift'
+  | 'unreachable'
+  | 'invalid'
+  | 'missing'
+  | 'auto'
+  | 'no-sizes';
 
 export interface DriftSample {
   readonly viewport: number;
@@ -98,6 +111,18 @@ type RawDomImage = {
   readonly currentSizes: string | null;
 };
 
+type ResolvedPageConfig = {
+  readonly minViewport: number;
+  readonly maxViewport: number;
+  readonly unit: SizeUnit;
+  readonly rootFontSize: number;
+  readonly tolerance: number;
+  readonly densities: readonly number[];
+  readonly selector: string;
+  readonly includeLazyAuto: boolean;
+  readonly extraViewports: readonly number[];
+};
+
 const HIDE_SCROLLBARS_CSS = `
   html {
     scrollbar-gutter: auto !important;
@@ -111,7 +136,7 @@ const HIDE_SCROLLBARS_CSS = `
 const STANDARD_BREAKPOINTS = [375, 480, 640, 768, 1024, 1280, 1440, 1536] as const;
 const COARSE_STEP_PX = 64;
 const MAX_REFINEMENT_ROUNDS = 8;
-const VIEWPORT_HEIGHT = 900;
+const DEFAULT_VIEWPORT_HEIGHT = 900;
 
 export const buildInitialViewports = (
   minViewport: number,
@@ -124,13 +149,45 @@ export const buildInitialViewports = (
     (bp) => bp >= minViewport && bp <= maxViewport,
   );
   const clampedExtra = extraBoundaries.filter((bp) => bp >= minViewport && bp <= maxViewport);
-  return [...new Set([minViewport, maxViewport, ...gridPoints, ...standardPoints, ...clampedExtra])].toSorted(
-    (a, b) => a - b,
-  );
+  return [
+    ...new Set([minViewport, maxViewport, ...gridPoints, ...standardPoints, ...clampedExtra]),
+  ].toSorted((a, b) => a - b);
+};
+
+const resolvePageConfig = (options: ScanPageOptions = {}): ResolvedPageConfig => ({
+  minViewport: options.minViewport ?? 320,
+  maxViewport: options.maxViewport ?? 1920,
+  unit: options.unit ?? 'px',
+  rootFontSize: options.rootFontSize ?? 16,
+  tolerance: options.tolerance ?? 2,
+  densities: options.densities ?? [1, 2],
+  selector: options.selector ?? 'img',
+  includeLazyAuto: options.includeLazyAuto ?? false,
+  extraViewports: options.extraViewports ?? [],
+});
+
+const injectScrollbarStyle = async (page: PlaywrightPage): Promise<void> => {
+  await page.evaluate((css: string) => {
+    const existing = document.querySelector('style[data-sizes-scanner-style]');
+    if (existing) return;
+    const style = document.createElement('style');
+    style.setAttribute('data-sizes-scanner-style', '');
+    style.textContent = css;
+    (document.head ?? document.documentElement).appendChild(style);
+  }, HIDE_SCROLLBARS_CSS);
+};
+
+const cleanupDomArtifacts = async (page: PlaywrightPage): Promise<void> => {
+  await page.evaluate(() => {
+    document.querySelector('style[data-sizes-scanner-style]')?.remove();
+    Array.from(document.querySelectorAll('[data-sizes-scanner-id]')).forEach((el) =>
+      el.removeAttribute('data-sizes-scanner-id'),
+    );
+  });
 };
 
 const tagPageImages = async (
-  page: Page,
+  page: PlaywrightPage,
   selector: string,
 ): Promise<{ readonly images: readonly RawDomImage[]; readonly links: readonly string[] }> =>
   page.evaluate((imgSelector: string) => {
@@ -151,7 +208,9 @@ const tagPageImages = async (
       node.setAttribute('data-sizes-scanner-id', id);
       const picture = node.closest('picture');
       const hasPictureSourceSrcset = picture
-        ? Array.from(picture.querySelectorAll('source')).some((s) => Boolean(s.getAttribute('srcset')))
+        ? Array.from(picture.querySelectorAll('source')).some((s) =>
+            Boolean(s.getAttribute('srcset')),
+          )
         : false;
       return {
         id,
@@ -172,10 +231,11 @@ const tagPageImages = async (
   }, selector);
 
 const measureWidthsAtViewport = async (
-  page: Page,
+  page: PlaywrightPage,
   viewport: number,
+  viewportHeight: number,
 ): Promise<ReadonlyMap<string, number>> => {
-  await page.setViewportSize({ width: viewport, height: VIEWPORT_HEIGHT });
+  await page.setViewportSize({ width: viewport, height: viewportHeight });
   const entries = await page.evaluate((): readonly (readonly [string, number])[] =>
     Array.from(document.querySelectorAll('[data-sizes-scanner-id]')).map((el) => [
       el.getAttribute('data-sizes-scanner-id') ?? '',
@@ -199,23 +259,25 @@ const mergeMeasurements = (
   );
 
 const measureViewportsSequentially = (
-  page: Page,
+  page: PlaywrightPage,
   viewports: readonly number[],
+  viewportHeight: number,
   initialSamples: ReadonlyMap<string, readonly WidthSample[]>,
 ): Promise<ReadonlyMap<string, readonly WidthSample[]>> =>
   viewports.reduce<Promise<ReadonlyMap<string, readonly WidthSample[]>>>(
     async (accPromise, viewport) => {
       const acc = await accPromise;
-      const measured = await measureWidthsAtViewport(page, viewport);
+      const measured = await measureWidthsAtViewport(page, viewport, viewportHeight);
       return mergeMeasurements(acc, viewport, measured);
     },
     Promise.resolve(initialSamples),
   );
 
 const refineBreakpoints = async (
-  page: Page,
+  page: PlaywrightPage,
   samplesById: ReadonlyMap<string, readonly WidthSample[]>,
   measuredViewports: ReadonlySet<number>,
+  viewportHeight: number,
   tolerance: number,
   round = 0,
 ): Promise<{
@@ -238,9 +300,14 @@ const refineBreakpoints = async (
     return { samplesById, measuredViewports };
   }
 
-  const nextSamples = await measureViewportsSequentially(page, nextMidpoints, samplesById);
+  const nextSamples = await measureViewportsSequentially(
+    page,
+    nextMidpoints,
+    viewportHeight,
+    samplesById,
+  );
   const nextMeasured = new Set([...measuredViewports, ...nextMidpoints]);
-  return refineBreakpoints(page, nextSamples, nextMeasured, tolerance, round + 1);
+  return refineBreakpoints(page, nextSamples, nextMeasured, viewportHeight, tolerance, round + 1);
 };
 
 const auditExistingSizes = (
@@ -335,44 +402,36 @@ const extractExistingBoundaries = (
     }
   });
 
-const scanSinglePage = async (
-  browser: Browser,
-  url: string,
-  config: {
-    readonly minViewport: number;
-    readonly maxViewport: number;
-    readonly unit: SizeUnit;
-    readonly rootFontSize: number;
-    readonly tolerance: number;
-    readonly densities: readonly number[];
-    readonly selector: string;
-    readonly includeLazyAuto: boolean;
-  },
+const scanLoadedPage = async (
+  page: PlaywrightPage,
+  config: ResolvedPageConfig,
 ): Promise<{ readonly scannedPage: ScannedPage; readonly discoveredLinks: readonly string[] }> => {
-  const context = await browser.newContext({
-    viewport: { width: config.maxViewport, height: VIEWPORT_HEIGHT },
-  });
-  try {
-    const page = await context.newPage();
-    await page.goto(url, { waitUntil: 'networkidle' });
-    await page.addStyleTag({ content: HIDE_SCROLLBARS_CSS });
+  const originalViewport = page.viewportSize();
+  const viewportHeight = originalViewport?.height ?? DEFAULT_VIEWPORT_HEIGHT;
 
+  await injectScrollbarStyle(page);
+  try {
     const { images: rawImages, links } = await tagPageImages(page, config.selector);
     const existingBoundaries = extractExistingBoundaries(rawImages, config.rootFontSize);
-    const initialViewports = buildInitialViewports(
-      config.minViewport,
-      config.maxViewport,
-      existingBoundaries,
-    );
+    const initialViewports = buildInitialViewports(config.minViewport, config.maxViewport, [
+      ...config.extraViewports,
+      ...existingBoundaries,
+    ]);
 
     const emptySamples = new Map<string, readonly WidthSample[]>(
       rawImages.map((img) => [img.id, []]),
     );
-    const coarseSamples = await measureViewportsSequentially(page, initialViewports, emptySamples);
+    const coarseSamples = await measureViewportsSequentially(
+      page,
+      initialViewports,
+      viewportHeight,
+      emptySamples,
+    );
     const { samplesById, measuredViewports } = await refineBreakpoints(
       page,
       coarseSamples,
       new Set(initialViewports),
+      viewportHeight,
       0.15,
     );
 
@@ -423,14 +482,48 @@ const scanSinglePage = async (
       ];
     });
 
+    const pageUrl = page.url();
     return {
       scannedPage: {
-        url,
+        url: pageUrl,
         measuredViewports: [...measuredViewports].toSorted((a, b) => a - b),
         images,
       },
-      discoveredLinks: filterSameOriginLinks(links, url),
+      discoveredLinks: pageUrl.startsWith('http') ? filterSameOriginLinks(links, pageUrl) : [],
     };
+  } finally {
+    await cleanupDomArtifacts(page);
+    if (originalViewport) {
+      await page.setViewportSize(originalViewport);
+    }
+  }
+};
+
+/**
+ * Scans an already-loaded Playwright `Page` across viewports, refines exact layout breakpoints,
+ * suggests optimal `sizes` and `widths`, audits existing `sizes` attributes, and restores the
+ * page's original viewport and DOM state afterwards.
+ */
+export const scanPage = async (
+  page: PlaywrightPage,
+  options: ScanPageOptions = {},
+): Promise<ScannedPage> => {
+  const { scannedPage } = await scanLoadedPage(page, resolvePageConfig(options));
+  return scannedPage;
+};
+
+const scanUrlInBrowser = async (
+  browser: Browser,
+  url: string,
+  config: ResolvedPageConfig,
+): Promise<{ readonly scannedPage: ScannedPage; readonly discoveredLinks: readonly string[] }> => {
+  const context = await browser.newContext({
+    viewport: { width: config.maxViewport, height: DEFAULT_VIEWPORT_HEIGHT },
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'networkidle' });
+    return await scanLoadedPage(page, config);
   } finally {
     await context.close();
   }
@@ -438,15 +531,8 @@ const scanSinglePage = async (
 
 export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
   const maxPages = options.maxPages ?? 20;
-  const minViewport = options.minViewport ?? 320;
-  const maxViewport = options.maxViewport ?? 1920;
-  const unit = options.unit ?? 'px';
-  const rootFontSize = options.rootFontSize ?? 16;
-  const tolerance = options.tolerance ?? 2;
-  const densities = options.densities ?? [1, 2];
-  const selector = options.selector ?? 'img';
-  const includeLazyAuto = options.includeLazyAuto ?? false;
   const crawl = options.crawl ?? false;
+  const pageConfig = resolvePageConfig(options);
 
   const sitemapUrls = options.sitemap ? await fetchSitemapUrls(options.sitemap, maxPages) : [];
   const normalizedInitial = [...options.urls, ...sitemapUrls]
@@ -470,16 +556,7 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
     if (visited.has(nextUrl)) return processQueue(restQueue, visited, pages);
 
     const nextVisited = new Set([...visited, nextUrl]);
-    const { scannedPage, discoveredLinks } = await scanSinglePage(browser, nextUrl, {
-      minViewport,
-      maxViewport,
-      unit,
-      rootFontSize,
-      tolerance,
-      densities,
-      selector,
-      includeLazyAuto,
-    });
+    const { scannedPage, discoveredLinks } = await scanUrlInBrowser(browser, nextUrl, pageConfig);
 
     const appendedQueue = crawl
       ? [
@@ -498,7 +575,14 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
     const issuesCount = allImages.reduce((sum, img) => sum + img.audit.issues.length, 0);
 
     return {
-      options: { minViewport, maxViewport, unit, rootFontSize, tolerance, densities },
+      options: {
+        minViewport: pageConfig.minViewport,
+        maxViewport: pageConfig.maxViewport,
+        unit: pageConfig.unit,
+        rootFontSize: pageConfig.rootFontSize,
+        tolerance: pageConfig.tolerance,
+        densities: pageConfig.densities,
+      },
       pages,
       summary: {
         pagesScanned: pages.length,

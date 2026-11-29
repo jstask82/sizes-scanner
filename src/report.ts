@@ -73,6 +73,12 @@ const formatPageBlock = (
   ].join('\n\n');
 };
 
+export const formatPageIssues = (page: ScannedPage, color = false): string =>
+  page.images
+    .filter((image) => image.audit.issues.length > 0)
+    .map((image, index) => formatImageBlock(image, index, color))
+    .join('\n\n');
+
 export const formatTerminalReport = (
   report: ScanReport,
   { check, quiet, color = Boolean(process.stdout.isTTY) }: FormatReportOptions,

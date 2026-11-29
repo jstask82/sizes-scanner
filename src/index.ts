@@ -31,15 +31,25 @@ export {
 
 export {
   buildInitialViewports,
+  scanPage,
   scanSite,
   type DriftSample,
   type ImageAuditResult,
   type ImageAuditStatus,
+  type PlaywrightPage,
   type ScanOptions,
+  type ScanPageOptions,
   type ScanReport,
   type ScanSummary,
   type ScannedImage,
   type ScannedPage,
 } from './scanner.js';
 
-export { formatJsonReport, formatTerminalReport, type FormatReportOptions } from './report.js';
+export {
+  formatJsonReport,
+  formatPageIssues,
+  formatTerminalReport,
+  type FormatReportOptions,
+} from './report.js';
+
+export { sizesMatchers, type PlaywrightMatcherResult } from './playwright.js';
