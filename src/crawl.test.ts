@@ -55,5 +55,41 @@ describe('parseSitemapXml & fetchSitemapUrls', () => {
 
     const urls = await fetchSitemapUrls('https://example.com/sitemap-index.xml', 2, mockFetch);
     expect(urls).toEqual(['https://example.com/', 'https://example.com/djs']);
+
+    const allUrls = await fetchSitemapUrls('https://example.com/sitemap-index.xml', undefined, mockFetch);
+    expect(allUrls).toEqual([
+      'https://example.com/',
+      'https://example.com/djs',
+      'https://example.com/links',
+    ]);
+  });
+
+  it('deduplicates overlapping child sitemaps without under-filling maxPages', async () => {
+    const responses = new Map<string, string>([
+      [
+        'https://example.com/sitemap-index.xml',
+        '<sitemapindex><sitemap><loc>https://example.com/s1.xml</loc></sitemap><sitemap><loc>https://example.com/s2.xml</loc></sitemap></sitemapindex>',
+      ],
+      [
+        'https://example.com/s1.xml',
+        '<urlset><url><loc>https://example.com/a</loc></url><url><loc>https://example.com/b</loc></url></urlset>',
+      ],
+      [
+        'https://example.com/s2.xml',
+        '<urlset><url><loc>https://example.com/a</loc></url><url><loc>https://example.com/c</loc></url></urlset>',
+      ],
+    ]);
+
+    const mockFetch: typeof fetch = async (input) => {
+      const body = responses.get(String(input));
+      return new Response(body ?? '', { status: body ? 200 : 404 });
+    };
+
+    const urls = await fetchSitemapUrls('https://example.com/sitemap-index.xml', 3, mockFetch);
+    expect(urls).toEqual([
+      'https://example.com/a',
+      'https://example.com/b',
+      'https://example.com/c',
+    ]);
   });
 });

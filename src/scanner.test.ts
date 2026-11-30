@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sizesMatchers } from './playwright.js';
+import { formatTerminalReport } from './report.js';
 import { scanPage, scanSite } from './scanner.js';
 import { evaluateSizesAtViewport } from './sizes.js';
 
@@ -77,7 +78,25 @@ const SECOND_HTML = `<!doctype html>
 const startFixtureServer = async (): Promise<{ readonly server: Server; readonly baseUrl: string }> =>
   new Promise((resolve) => {
     const server = createServer((req, res) => {
-      if (req.url === '/second') {
+      const address = server.address() as AddressInfo;
+      const origin = `http://127.0.0.1:${address.port}`;
+      if (req.url === '/sitemap-22.xml') {
+        const entries = Array.from(
+          { length: 22 },
+          (_, i) => `<url><loc>${origin}/page/${i + 1}</loc></url>`,
+        ).join('');
+        res.writeHead(200, { 'content-type': 'application/xml; charset=utf-8' });
+        res.end(`<urlset>${entries}</urlset>`);
+        return;
+      }
+      if (req.url === '/sitemap-2.xml') {
+        res.writeHead(200, { 'content-type': 'application/xml; charset=utf-8' });
+        res.end(
+          `<urlset><url><loc>${origin}/page/1</loc></url><url><loc>${origin}/page/2</loc></url></urlset>`,
+        );
+        return;
+      }
+      if (req.url === '/second' || req.url?.startsWith('/page/')) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end(SECOND_HTML);
         return;
@@ -118,6 +137,8 @@ describe('scanSite end-to-end with Playwright', () => {
 
     expect(report.summary.pagesScanned).toBe(2);
     expect(report.summary.imagesScanned).toBe(3);
+    expect(report.summary.pageLimitReached).toBe(false);
+    expect(report.options.maxPages).toBe(5);
 
     const homePage = report.pages.find((page) => page.url === `${baseUrl}/`);
     expect(homePage).toBeDefined();
@@ -147,6 +168,93 @@ describe('scanSite end-to-end with Playwright', () => {
     expect(fixed?.suggestedSizes).toBe('320px');
   });
 
+  it('scans all sitemap pages by default without stopping at 20', async () => {
+    const baseUrl = state.baseUrl ?? '';
+    const fullSitemap = await scanSite({
+      urls: [],
+      sitemap: `${baseUrl}/sitemap-22.xml`,
+      minViewport: 320,
+      maxViewport: 384,
+    });
+    expect(fullSitemap.summary.pagesScanned).toBe(22);
+    expect(fullSitemap.summary.pageLimitReached).toBe(false);
+    expect(fullSitemap.options.maxPages).toBeUndefined();
+  });
+
+  it('reports when maxPages truncates a sitemap or crawl', async () => {
+    const baseUrl = state.baseUrl ?? '';
+    const fastRange = { minViewport: 320, maxViewport: 384 };
+
+    const exactSitemap = await scanSite({
+      urls: [],
+      sitemap: `${baseUrl}/sitemap-2.xml`,
+      maxPages: 2,
+      ...fastRange,
+    });
+    expect(exactSitemap.summary.pagesScanned).toBe(2);
+    expect(exactSitemap.summary.pageLimitReached).toBe(false);
+    expect(exactSitemap.options.maxPages).toBe(2);
+    expect(formatTerminalReport(exactSitemap, { check: false, quiet: true, color: false })).not.toContain(
+      'additional pages were skipped',
+    );
+
+    const cappedSitemap = await scanSite({
+      urls: [],
+      sitemap: `${baseUrl}/sitemap-22.xml`,
+      maxPages: 2,
+      ...fastRange,
+    });
+    expect(cappedSitemap.summary.pagesScanned).toBe(2);
+    expect(cappedSitemap.summary.pageLimitReached).toBe(true);
+    expect(cappedSitemap.options.maxPages).toBe(2);
+    expect(formatTerminalReport(cappedSitemap, { check: false, quiet: true, color: false })).toContain(
+      'Note: Reached the 2-page limit; additional pages were skipped. Use --max-pages to scan more.',
+    );
+
+    const exactCrawl = await scanSite({
+      urls: [baseUrl],
+      crawl: true,
+      maxPages: 2,
+      ...fastRange,
+    });
+    expect(exactCrawl.summary.pagesScanned).toBe(2);
+    expect(exactCrawl.summary.pageLimitReached).toBe(false);
+
+    const cappedCrawl = await scanSite({
+      urls: [baseUrl],
+      crawl: true,
+      maxPages: 1,
+      ...fastRange,
+    });
+    expect(cappedCrawl.summary.pagesScanned).toBe(1);
+    expect(cappedCrawl.summary.pageLimitReached).toBe(true);
+    expect(cappedCrawl.options.maxPages).toBe(1);
+
+    await expect(scanSite({ urls: [baseUrl], maxPages: 0 })).rejects.toThrow(/maxPages/);
+  });
+
+  it('limits suggestion error to 1px for a 5px audit tolerance and to 0.25px for a 0.25px tolerance', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setContent('<img sizes="50vw" style="display: block; width: calc(50vw + 1.5px); height: 10px">');
+      const range = { minViewport: 320, maxViewport: 448 };
+
+      for (const [tolerance, status, maxError] of [[5, 'ok', 1], [0.25, 'drift', 0.25]] as const) {
+        const { images, measuredViewports } = await scanPage(page, { ...range, tolerance });
+        const image = images[0]!;
+        expect(image.audit.maxDrift).toBe(1.5);
+        expect(image.audit.status).toBe(status);
+        for (const viewport of measuredViewports) {
+          const suggested = evaluateSizesAtViewport(image.suggestedSizes, viewport);
+          expect(Math.abs(suggested - (viewport / 2 + 1.5))).toBeLessThanOrEqual(maxError);
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('scans an existing Playwright page via scanPage & sizesMatchers and restores viewport/DOM', async () => {
     const baseUrl = state.baseUrl ?? '';
     const browser = await chromium.launch({ headless: true });
@@ -173,6 +281,32 @@ describe('scanSite end-to-end with Playwright', () => {
         selector: '.hero',
       });
       expect(passMatch.pass).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it('audits the sizes entry that matches the browser at each viewport', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>
+          img { display: block; width: 100vw; height: 10px }
+          @media (orientation: landscape) { img { width: 50vw } }
+        </style>
+        <img sizes="(orientation: landscape) 50vw, 100vw">
+        <img loading="lazy" sizes="auto, (orientation: landscape) 50vw, 100vw">
+        <img sizes="(orientation: landscape) 100vw, 50vw">
+        <img sizes="(orientation: landscape) 50vw">
+      `);
+      for (const height of [600, 800, 1000]) {
+        await page.setViewportSize({ width: 800, height });
+        const { images } = await scanPage(page, { minViewport: 799, maxViewport: 801, extraViewports: [800] });
+        expect(images.map(({ audit }) => audit.status)).toEqual(['ok', 'ok', 'drift', 'ok']);
+        expect(images[0]?.audit.maxDrift).toBe(0);
+        expect(images[2]?.audit.maxDrift).toBe(400.5);
+      }
     } finally {
       await browser.close();
     }

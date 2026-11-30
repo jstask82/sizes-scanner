@@ -6,10 +6,8 @@ import {
 } from './fitSizes.js';
 import {
   deriveMaxWidthFromSizes,
-  deriveViewportBoundariesFromSizes,
   deriveWidthsFromSizes,
-  evaluateSizesAtViewport,
-  findUnreachableSizeEntries,
+  prepareSizesAudit,
   type SizeUnit,
 } from './sizes.js';
 
@@ -23,13 +21,13 @@ export interface LayoutScanOptions {
   readonly unit?: SizeUnit;
   /** Initial browser font size in px used to convert/resolve `rem` and `em` units. Defaults to `16`. */
   readonly rootFontSize?: number;
-  /** Maximum allowed difference in CSS pixels between rendered width and `sizes` evaluation before reporting drift. Defaults to `1`. */
+  /** Maximum audit drift in CSS pixels (default 1). Suggestions use the smaller of this tolerance and 1 CSS pixel. */
   readonly tolerance?: number;
   /** Device pixel ratios used when deriving responsive `suggestedWidths`. Defaults to `[1, 2]`. */
   readonly densities?: readonly number[];
   /** Whether lazy `sizes="auto"` must include an explicit fallback. Defaults to `false`. */
   readonly requireAutoFallback?: boolean;
-  /** Report images without an img or picture source srcset. Defaults to false. */
+  /** Treat a missing img or picture source srcset as an audit issue. Defaults to a non-failing warning. */
   readonly requireSrcset?: boolean;
   /** Additional viewport widths in px to always include in the measurement pass (e.g. CSS framework breakpoints). Defaults to `[]`. */
   readonly extraViewports?: readonly number[];
@@ -149,14 +147,19 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
   extraViewports: options.extraViewports ?? [],
 });
 
+type AuditSample = WidthSample & { readonly matchingQueries: ReadonlySet<string> };
+type PreparedAudit = ReturnType<typeof prepareSizesAudit> | Error;
+
+const explicitSizes = (sizes: string) => sizes.trim().replace(/^auto(?:,|$)/i, '').trim();
+
 const auditExistingSizes = (
   image: LayoutImage,
-  visibleSamples: readonly WidthSample[],
+  visibleSamples: readonly AuditSample[],
+  audits: ReadonlyMap<string, PreparedAudit>,
   {
-    rootFontSize,
     tolerance,
     requireAutoFallback,
-  }: { readonly rootFontSize: number; readonly tolerance: number; readonly requireAutoFallback: boolean },
+  }: Pick<Required<LayoutScanOptions>, 'tolerance' | 'requireAutoFallback'>,
 ): ImageAuditResult => {
   const { currentSizes, hasSrcset } = image;
   if (!currentSizes || currentSizes.trim() === '') {
@@ -189,7 +192,7 @@ const auditExistingSizes = (
     };
   }
 
-  const sizesToAudit = usesAuto ? currentSizes.trim().slice(5).trim() : currentSizes;
+  const sizesToAudit = explicitSizes(currentSizes);
   if (usesAuto && !sizesToAudit && !requireAutoFallback) {
     return {
       status: 'auto',
@@ -211,14 +214,16 @@ const auditExistingSizes = (
   }
 
   try {
-    const unreachableEntries = findUnreachableSizeEntries(sizesToAudit, { rootFontSize });
+    const prepared = audits.get(sizesToAudit)!;
+    if (prepared instanceof Error) throw prepared;
+    const { unreachableEntries } = prepared;
     const unreachableIssues =
       unreachableEntries.length > 0
         ? [`Unreachable sizes entries: ${unreachableEntries.join(', ')}`]
         : [];
 
-    const worstDrift = visibleSamples.reduce<DriftSample | undefined>((worst, { viewport, width }) => {
-      const predictedWidth = evaluateSizesAtViewport(sizesToAudit, viewport, { rootFontSize });
+    const worstDrift = visibleSamples.reduce<DriftSample | undefined>((worst, { viewport, width, matchingQueries }) => {
+      const predictedWidth = prepared.evaluate(viewport, matchingQueries);
       const diff = Math.abs(width - predictedWidth);
       if (!worst || diff > worst.diff) {
         return { viewport, renderedWidth: width, predictedWidth, diff };
@@ -251,23 +256,8 @@ const auditExistingSizes = (
   }
 };
 
-const extractExistingBoundaries = (
-  images: readonly LayoutImage[],
-  rootFontSize: number,
-): readonly number[] =>
-  images.flatMap(({ currentSizes }) => {
-    if (!currentSizes) return [];
-    const trimmed = currentSizes.trim();
-    const sizes = /^auto(?:,|$)/i.test(trimmed) ? trimmed.slice(5).trim() : trimmed;
-    if (!sizes) return [];
-    try {
-      return deriveViewportBoundariesFromSizes(sizes, { rootFontSize });
-    } catch {
-      return [];
-    }
-  });
-
-type MeasureWidths = (viewport: number) => ReadonlyMap<string, number> | Promise<ReadonlyMap<string, number>>;
+type ViewportMeasurement = { widths: ReadonlyMap<string, number>; matchingQueries: ReadonlySet<string> };
+type MeasureWidths = (viewport: number, queries: readonly string[]) => ViewportMeasurement | Promise<ViewportMeasurement>;
 
 /** Scan image layouts using the host's viewport measurement function, in a browser or in Playwright. */
 export const scanImageLayout = async (
@@ -276,19 +266,32 @@ export const scanImageLayout = async (
   options: LayoutScanOptions = {},
 ): Promise<{ readonly images: readonly ScannedImage[]; readonly measuredViewports: readonly number[] }> => {
   const config = resolveLayoutConfig(options);
-  const samplesById = new Map<string, WidthSample[]>(rawImages.map(({ id }) => [id, []]));
+  const audits = new Map<string, PreparedAudit>();
+  const queries = new Set<string>();
+  const boundaries = [...config.extraViewports];
+  for (const { currentSizes } of rawImages) {
+    const sizes = explicitSizes(currentSizes ?? '');
+    if (!sizes || audits.has(sizes)) continue;
+    try {
+      const prepared = prepareSizesAudit(sizes, config.rootFontSize);
+      audits.set(sizes, prepared);
+      boundaries.push(...prepared.boundaries);
+      for (const query of prepared.queries) queries.add(query);
+    } catch (error) {
+      audits.set(sizes, error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+  const mediaQueries = [...queries];
+  const samplesById = new Map<string, AuditSample[]>(rawImages.map(({ id }) => [id, []]));
   const measuredViewports = new Set<number>();
-  let viewports = buildInitialViewports(config.minViewport, config.maxViewport, [
-    ...config.extraViewports,
-    ...extractExistingBoundaries(rawImages, config.rootFontSize),
-  ]);
+  let viewports = buildInitialViewports(config.minViewport, config.maxViewport, boundaries);
 
   for (let round = 0; round <= MAX_REFINEMENT_ROUNDS && viewports.length > 0; round++) {
     for (const viewport of viewports) {
-      const widths = await measureWidths(viewport);
+      const { widths, matchingQueries } = await measureWidths(viewport, mediaQueries);
       measuredViewports.add(viewport);
       for (const [id, samples] of samplesById) {
-        samples.push({ viewport, width: widths.get(id) ?? 0 });
+        samples.push({ viewport, width: widths.get(id) ?? 0, matchingQueries });
       }
     }
 
@@ -307,7 +310,7 @@ export const scanImageLayout = async (
     const fit = fitSizesFromSamples(visibleSamples, {
       unit: config.unit,
       rootFontSize: config.rootFontSize,
-      tolerance: Math.min(config.tolerance, 1.5),
+      tolerance: Math.min(config.tolerance, 1),
     });
 
     const suggestedMaxWidth = deriveMaxWidthFromSizes(fit.sizes, {
@@ -322,11 +325,7 @@ export const scanImageLayout = async (
       densities: config.densities,
     });
 
-    const sizesAudit = auditExistingSizes(rawImage, visibleSamples, {
-      rootFontSize: config.rootFontSize,
-      tolerance: config.tolerance,
-      requireAutoFallback: config.requireAutoFallback,
-    });
+    const sizesAudit = auditExistingSizes(rawImage, visibleSamples, audits, config);
     const audit: ImageAuditResult = config.requireSrcset && !rawImage.hasSrcset
       ? {
           ...sizesAudit,

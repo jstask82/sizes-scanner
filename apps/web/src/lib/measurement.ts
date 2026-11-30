@@ -62,7 +62,8 @@ export async function createMeasurement(
   const layout = doc?.querySelector<HTMLElement>('.layout');
   if (!doc?.defaultView || !style || !image || !cardImage || !layout)
     throw new Error('The measurement frame could not be loaded.');
-  const rootFontSize = parseFloat(doc.defaultView.getComputedStyle(doc.documentElement).fontSize);
+  const frameWindow = doc.defaultView;
+  const rootFontSize = parseFloat(frameWindow.getComputedStyle(doc.documentElement).fontSize);
   image.width = Number(photo.getAttribute('width'));
   image.height = Number(photo.getAttribute('height'));
   image.alt = photo.alt;
@@ -116,9 +117,12 @@ export async function createMeasurement(
       });
       return scanImageLayout(
         images.map(describeImage),
-        (viewport) => {
+        (viewport, queries) => {
           measure(viewport);
-          return new Map(images.map((element, index) => [String(index), element.getBoundingClientRect().width]));
+          return {
+            widths: new Map(images.map((element, index) => [String(index), element.getBoundingClientRect().width])),
+            matchingQueries: new Set(queries.filter((query) => frameWindow.matchMedia(query).matches)),
+          };
         },
         {
           minViewport: viewportRange.min,

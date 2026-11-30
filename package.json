@@ -1,7 +1,7 @@
 {
   "name": "sizes-scanner",
   "version": "0.1.0",
-  "description": "Playwright CLI tool that scans web pages across viewports to suggest and audit responsive HTML sizes and srcset widths attributes",
+  "description": "Playwright CLI and TypeScript library that scans pages across viewports, audits HTML sizes attributes, and suggests candidate widths for srcset",
   "type": "module",
   "packageManager": "pnpm@10.13.1",
   "bin": {
@@ -47,7 +47,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "dependencies": {
     "@csstools/css-calc": "^3.4.4",

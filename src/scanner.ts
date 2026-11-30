@@ -1,5 +1,10 @@
 import { chromium, type Browser, type Page } from 'playwright';
-import { fetchSitemapUrls, filterSameOriginLinks, normalizePageUrl } from './crawl.js';
+import {
+  DEFAULT_CRAWL_MAX_PAGES,
+  fetchSitemapUrls,
+  filterSameOriginLinks,
+  normalizePageUrl,
+} from './crawl.js';
 import {
   resolveLayoutConfig,
   scanImageLayout,
@@ -34,8 +39,8 @@ export interface ScanOptions extends ScanPageOptions {
   readonly crawl?: boolean;
   /** Optional `sitemap.xml` (or `<sitemapindex>`) URL to load additional routes from. */
   readonly sitemap?: string | undefined;
-  /** Maximum total number of pages to scan across explicit URLs, crawled links, and sitemaps. Defaults to `20`. */
-  readonly maxPages?: number;
+  /** Maximum total number of pages to scan across explicit URLs, crawled links, and sitemaps. Defaults to `20` when `crawl` is `true`, and unlimited otherwise. */
+  readonly maxPages?: number | undefined;
 }
 
 /** Scan results for a single web page. */
@@ -58,6 +63,8 @@ export interface ScanSummary {
   readonly issuesCount: number;
   /** Number of images that reported at least one audit issue. */
   readonly imagesWithIssues: number;
+  /** Whether additional discovered pages were skipped because `maxPages` was reached. */
+  readonly pageLimitReached: boolean;
 }
 
 /** Full report returned by {@link scanSite}. */
@@ -70,6 +77,7 @@ export interface ScanReport {
     readonly rootFontSize: number;
     readonly tolerance: number;
     readonly densities: readonly number[];
+    readonly maxPages?: number;
   };
   /** Per-page scan results in crawl order. */
   readonly pages: readonly ScannedPage[];
@@ -164,15 +172,17 @@ const measureWidthsAtViewport = async (
   page: PlaywrightPage,
   viewport: number,
   viewportHeight: number,
-): Promise<ReadonlyMap<string, number>> => {
+  queries: readonly string[],
+) => {
   await page.setViewportSize({ width: viewport, height: viewportHeight });
-  const entries = await page.evaluate((): readonly (readonly [string, number])[] =>
-    Array.from(document.querySelectorAll('[data-sizes-scanner-id]')).map((el) => [
+  const { entries, matches } = await page.evaluate((mediaQueries) => ({
+    entries: Array.from(document.querySelectorAll('[data-sizes-scanner-id]')).map((el) => [
       el.getAttribute('data-sizes-scanner-id') ?? '',
       el.getBoundingClientRect().width,
-    ]),
-  );
-  return new Map(entries);
+    ] as const),
+    matches: mediaQueries.filter((query) => window.matchMedia(query).matches),
+  }), queries);
+  return { widths: new Map(entries), matchingQueries: new Set(matches) };
 };
 
 const scanLoadedPage = async (
@@ -187,7 +197,7 @@ const scanLoadedPage = async (
     const { images: rawImages, links } = await tagPageImages(page, config.selector);
     const layout = await scanImageLayout(
       rawImages,
-      (viewport) => measureWidthsAtViewport(page, viewport, viewportHeight),
+      (viewport, queries) => measureWidthsAtViewport(page, viewport, viewportHeight, queries),
       config,
     );
     const pageUrl = page.url();
@@ -204,9 +214,8 @@ const scanLoadedPage = async (
 };
 
 /**
- * Scans an already-loaded Playwright `Page` across viewports, refines exact layout breakpoints,
- * suggests optimal `sizes` and `widths`, audits existing `sizes` attributes, and restores the
- * page's original viewport and DOM state afterwards.
+ * Resizes the supplied Playwright page to measure its images at different viewport widths. Returns suggested
+ * `sizes` and `srcset` widths and reports problems with the existing image attributes.
  */
 export const scanPage = async (
   page: PlaywrightPage,
@@ -240,15 +249,26 @@ const scanUrlInBrowser = async (
  * @param options - Site scan, discovery, measurement, and formatting options.
  */
 export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
-  const maxPages = options.maxPages ?? 20;
   const crawl = options.crawl ?? false;
+  const maxPages = options.maxPages ?? (crawl ? DEFAULT_CRAWL_MAX_PAGES : undefined);
+  if (maxPages !== undefined && (Number.isNaN(maxPages) || maxPages < 1)) {
+    throw new Error(`maxPages must be at least 1 (received ${maxPages})`);
+  }
+  const hasPageLimit = maxPages !== undefined && Number.isFinite(maxPages);
+  const resolvedMaxPages = hasPageLimit ? Math.floor(maxPages) : Number.POSITIVE_INFINITY;
   const pageConfig = resolvePageConfig(options);
 
-  const sitemapUrls = options.sitemap ? await fetchSitemapUrls(options.sitemap, maxPages) : [];
-  const normalizedInitial = [...options.urls, ...sitemapUrls]
-    .map((url) => normalizePageUrl(url))
-    .filter((url): url is string => url !== undefined);
-  const initialQueue = [...new Set(normalizedInitial)].slice(0, maxPages);
+  const sitemapLimit = hasPageLimit ? resolvedMaxPages + 1 : Number.POSITIVE_INFINITY;
+  const sitemapUrls = options.sitemap ? await fetchSitemapUrls(options.sitemap, sitemapLimit) : [];
+  const uniqueInitial = [
+    ...new Set(
+      [...options.urls, ...sitemapUrls]
+        .map((url) => normalizePageUrl(url))
+        .filter((url): url is string => url !== undefined),
+    ),
+  ];
+  const initialQueue = hasPageLimit ? uniqueInitial.slice(0, resolvedMaxPages) : uniqueInitial;
+  let pageLimitReached = hasPageLimit && uniqueInitial.length > resolvedMaxPages;
 
   if (initialQueue.length === 0) {
     throw new Error('No valid HTTP(S) URLs to scan');
@@ -256,30 +276,34 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
 
   const browser = await chromium.launch({ headless: true });
 
-  const processQueue = async (
-    queue: readonly string[],
-    visited: ReadonlySet<string>,
-    pages: readonly ScannedPage[],
-  ): Promise<readonly ScannedPage[]> => {
-    const [nextUrl, ...restQueue] = queue;
-    if (!nextUrl || pages.length >= maxPages) return pages;
-    if (visited.has(nextUrl)) return processQueue(restQueue, visited, pages);
-
-    const nextVisited = new Set([...visited, nextUrl]);
-    const { scannedPage, discoveredLinks } = await scanUrlInBrowser(browser, nextUrl, pageConfig);
-
-    const appendedQueue = crawl
-      ? [
-          ...restQueue,
-          ...discoveredLinks.filter((link) => !nextVisited.has(link) && !restQueue.includes(link)),
-        ]
-      : restQueue;
-
-    return processQueue(appendedQueue, nextVisited, [...pages, scannedPage]);
-  };
-
   try {
-    const pages = await processQueue(initialQueue, new Set(), []);
+    const queue = [...initialQueue];
+    const queued = new Set(initialQueue);
+    const visited = new Set<string>();
+    const pages: ScannedPage[] = [];
+
+    for (let index = 0; index < queue.length; index++) {
+      const nextUrl = queue[index];
+      if (!nextUrl || visited.has(nextUrl)) continue;
+      if (pages.length >= resolvedMaxPages) {
+        pageLimitReached = true;
+        break;
+      }
+
+      visited.add(nextUrl);
+      const { scannedPage, discoveredLinks } = await scanUrlInBrowser(browser, nextUrl, pageConfig);
+      pages.push(scannedPage);
+
+      if (crawl) {
+        for (const link of discoveredLinks) {
+          if (!visited.has(link) && !queued.has(link)) {
+            queued.add(link);
+            queue.push(link);
+          }
+        }
+      }
+    }
+
     const allImages = pages.flatMap((page) => page.images);
     const imagesWithIssues = allImages.filter((img) => img.audit.issues.length > 0).length;
     const issuesCount = allImages.reduce((sum, img) => sum + img.audit.issues.length, 0);
@@ -292,6 +316,7 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
         rootFontSize: pageConfig.rootFontSize,
         tolerance: pageConfig.tolerance,
         densities: pageConfig.densities,
+        ...(hasPageLimit ? { maxPages: resolvedMaxPages } : {}),
       },
       pages,
       summary: {
@@ -299,6 +324,7 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
         imagesScanned: allImages.length,
         issuesCount,
         imagesWithIssues,
+        pageLimitReached,
       },
     };
   } finally {

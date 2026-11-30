@@ -97,12 +97,21 @@ export const formatTerminalReport = (
     .map((page) => formatPageBlock(page, { quiet, color }))
     .filter((block): block is string => block !== undefined);
 
-  const { pagesScanned, imagesScanned, issuesCount, imagesWithIssues } = report.summary;
+  const { pagesScanned, imagesScanned, issuesCount, imagesWithIssues, pageLimitReached } =
+    report.summary;
   const summaryColor = check && issuesCount > 0 ? '31' : '32';
   const summaryText = `Scanned ${pagesScanned} page(s), ${imagesScanned} image(s) — ${issuesCount} issue(s) across ${imagesWithIssues} image(s).`;
   const summaryLine = ansi(`1;${summaryColor}`, summaryText, color);
+  const limitNotice = pageLimitReached
+    ? ansi(
+        '33',
+        `Note: Reached the ${report.options.maxPages ?? pagesScanned}-page limit; additional pages were skipped. Use --max-pages to scan more.`,
+        color,
+      )
+    : undefined;
+  const footer = limitNotice ? `${summaryLine}\n${limitNotice}` : summaryLine;
 
-  return [...pageBlocks, summaryLine].join('\n\n');
+  return [...pageBlocks, footer].join('\n\n');
 };
 
 /** Serializes a {@link ScanReport} as formatted JSON. */

@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { DEFAULT_CRAWL_MAX_PAGES } from './crawl.js';
 import type { SizeUnit } from './sizes.js';
 
 export interface CliConfig {
@@ -6,7 +7,7 @@ export interface CliConfig {
   readonly check: boolean;
   readonly crawl: boolean;
   readonly sitemap: string | undefined;
-  readonly maxPages: number;
+  readonly maxPages: number | undefined;
   readonly minViewport: number;
   readonly maxViewport: number;
   readonly unit: SizeUnit;
@@ -32,28 +33,28 @@ Usage:
   sizes-scanner --sitemap <sitemap-url> [options]
 
 Modes:
-  (default)               Suggest sizes and srcset widths for every visible image
-  --check                 Audit existing sizes attributes and exit with code 1 on drift or unreachable entries
+  (default)               Report sizes, srcset widths, and audit findings for every visible image
+  --check                 Exit with code 1 if the scan finds any audit issues
 
 Discovery:
   --crawl                 Follow same-origin internal links starting from the given URL(s)
   --sitemap <url>         Load target URLs from a sitemap.xml (supports urlset & sitemapindex)
-  --max-pages <n>         Maximum number of pages to scan (default: 20)
+  --max-pages <n>         Maximum number of pages to scan (default: 20 with --crawl, unlimited otherwise)
 
 Measurement & Formatting:
   --min-viewport <px>     Lowest viewport width to scan (default: 320)
   --max-viewport <px>     Highest viewport width to scan (default: 1920)
   --unit <px|rem>         Length unit in suggested sizes attributes (default: px)
   --root-font-size <px>   Initial font size for rem resolution (default: 16)
-  --tolerance <px>        Max allowed error in px for fitting & --check drift (default: 1)
+  --tolerance <px>        Max audit drift in px (default: 1). Suggestions use the smaller of this value and 1px
   --densities <list>      Comma-separated DPRs for derived widths (default: 1,2)
   --selector <css>        CSS selector for images to inspect (default: img)
   --require-auto-fallback Require a fallback for lazy sizes="auto" (default: false)
-  --require-srcset        Report images without an img or picture source srcset
+  --require-srcset        Treat missing img or picture source srcset as an issue (default: warning)
 
 Output:
   --json                  Print machine-readable JSON output
-  --quiet                 Only print images with issues (useful with --check)
+  --quiet                 Only print images with issues and the summary in terminal output
   -h, --help              Show this help message
   -v, --version           Show version
 `;
@@ -63,6 +64,14 @@ const parsePositiveNumber = (raw: string | undefined, flag: string, fallback: nu
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`--${flag} must be a positive number (received "${raw}")`);
+  }
+  return value;
+};
+
+const parsePositiveInteger = (raw: string, flag: string): number => {
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`--${flag} must be a positive integer (received "${raw}")`);
   }
   return value;
 };
@@ -134,7 +143,12 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
       check: values.check,
       crawl: values.crawl,
       sitemap: values.sitemap,
-      maxPages: Math.round(parsePositiveNumber(values['max-pages'], 'max-pages', 20)),
+      maxPages:
+        values['max-pages'] !== undefined
+          ? parsePositiveInteger(values['max-pages'], 'max-pages')
+          : values.crawl
+            ? DEFAULT_CRAWL_MAX_PAGES
+            : undefined,
       minViewport,
       maxViewport,
       unit: parseUnit(values.unit),

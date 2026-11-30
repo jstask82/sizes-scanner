@@ -1,20 +1,22 @@
 # sizes-scanner
 
-Playwright CLI tool and TypeScript library that scans live web pages across viewports, detects layout breakpoints through adaptive sampling, and suggests HTML `sizes` and responsive `srcset` `widths` attributes — plus a `--check` CI mode to catch drift and unreachable `sizes` entries.
+Playwright CLI tool and TypeScript library that measures images across viewports, detects layout breakpoints through adaptive sampling, and suggests an HTML `sizes` attribute and candidate widths for `srcset`. Run it with `--check` to fail CI on image audit issues.
+
+[Try the interactive playground](../) to see how the scanner catches inaccurate `sizes` attributes and suggests `srcset` widths for each image.
 
 Writing and maintaining `sizes` attributes by hand is notoriously error-prone: forget to divide grid gaps by the column count, tweak a container's padding, or order `min-width` queries backwards, and browsers silently download images that are either blurry or twice as large as needed.
 
 ```text
-$ sizes-scanner http://localhost:4321/djs --check
+$ sizes-scanner http://localhost:4321/gallery --check
 
-http://localhost:4321/djs (6 images, 86 viewports)
+http://localhost:4321/gallery (6 images, 86 viewports)
 
   [1] "Hero"  OK
     current:   sizes="(min-width: 1245px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)"
     suggested: sizes="(min-width: 1245px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)"
     widths:    [288, 435, 560, 657, 870, 1120, 1313, 1982] (max 1x: 991px, fit err: 0.01px)
 
-  [2] "DJ Card"  DRIFT
+  [2] "Gallery thumbnail"  DRIFT
     current:   sizes="(min-width: 1344px) 296px, (min-width: 1024px) calc(25vw - 160px), calc(100vw - 48px)"
     suggested: sizes="(min-width: 1344px) 296px, (min-width: 1024px) calc(25vw - 40px), (min-width: 768px) calc((100vw - 128px) / 3), (min-width: 640px) calc(50vw - 48px), calc(100vw - 40px)"
     widths:    [216, 296, 336, 432, 592, 599, 820, 1198] (max 1x: 599px, fit err: 0.01px)
@@ -28,11 +30,11 @@ http://localhost:4321/djs (6 images, 86 viewports)
 - **Responsive `widths` & `maxWidth` Derivation**: Derive compact `1x`/`2x` `srcset` width arrays and exact maximum 1x pixel widths directly from `sizes` as a single source of truth.
 - **CI Audit Mode (`--check`) & Playwright Matcher**: Validate existing `sizes` attributes against real browser layouts using `@csstools/*` parsers, catch shadowed/unreachable media queries, and fail CI on drift.
 - **Multi-Page Discovery**: Scan explicit URLs, crawl same-origin links (`--crawl`), or load routes from a `sitemap.xml` / sitemap index (`--sitemap`).
-- **Scrollbar-Independent**: Suppresses scrollbar gutters during measurement so results are deterministic across macOS, Linux, and Windows CI.
+- **Scrollbar-Independent**: Suppresses scrollbar gutters during measurement so results are deterministic across different operating system scrollbar preferences.
 
 ## Quick Start
 
-Requires Node.js 22 or later.
+Requires Node.js 22.12 or later.
 
 ### Install in a project
 
@@ -136,8 +138,8 @@ import { sizesMatchers } from 'sizes-scanner/playwright';
 
 const expect = baseExpect.extend(sizesMatchers);
 
-test('image sizes match rendered layout on /djs', async ({ page }) => {
-  await page.goto('/djs', { waitUntil: 'load' });
+test('image sizes match rendered layout on /gallery', async ({ page }) => {
+  await page.goto('/gallery', { waitUntil: 'load' });
   await expect(page).toHaveAccurateImageSizes();
 });
 ```
@@ -159,7 +161,7 @@ const TAILWIND_VIEWPORTS = Object.values({
 }).flatMap((screen) => deriveViewportBoundariesFromSizes(`(min-width: ${screen}) 1px, 1px`));
 
 test('image sizes match layout across all Tailwind breakpoints', async ({ page }) => {
-  await page.goto('/djs', { waitUntil: 'load' });
+  await page.goto('/gallery', { waitUntil: 'load' });
   await expect(page).toHaveAccurateImageSizes({ extraViewports: TAILWIND_VIEWPORTS });
 });
 ```
@@ -183,7 +185,7 @@ deriveMaxWidthFromSizes(brokenSizes);
 
 ### 5. Simulate Image Slot Widths for Performance Budgets & Unit Tests (`evaluateSizesAtViewport`)
 
-Predict the exact CSS width a browser computes for a given viewport (e.g. mobile `375px`, tablet `768px`, desktop `1440px`) without spinning up a browser:
+Evaluate a width-based `sizes` expression at a given viewport in CSS pixels. The evaluator resolves width conditions and lengths such as `px`, `vw`, `rem`, and `calc()` without launching a browser.
 
 ```ts
 import { evaluateSizesAtViewport } from 'sizes-scanner';
@@ -195,6 +197,14 @@ evaluateSizesAtViewport(heroSizes, 1023); // → 991
 evaluateSizesAtViewport(heroSizes, 1024); // → 460.8
 evaluateSizesAtViewport(heroSizes, 1440); // → 560
 ```
+
+#### When `sizes` depends on orientation
+
+Consider `sizes="(orientation: landscape) 50vw, 100vw"`. At a viewport width of 800 CSS pixels, the browser uses a 400px slot in landscape and an 800px slot in portrait. During a scan, `--check` and the Playwright matcher ask the browser which orientation matches at each measurement. The standalone `evaluateSizesAtViewport` function receives only the width, so it takes the first rule that could match and returns 400.
+
+When passed the same attribute, `deriveWidthsFromSizes` considers both possible slot widths. At that viewport alone, with 1× and 2× densities, it returns `[400, 800, 1600]`. With `maxViewport: 800`, `deriveMaxWidthFromSizes` returns `800`. Extra candidates can add build time and storage if you generate those files. For a given display, the browser selects one image from the `srcset`. [How browsers select a responsive image](https://html.spec.whatwg.org/multipage/images.html#viewport-based-selection)
+
+The scanner derives its own width suggestions from the layout it measures. It varies the viewport width at a fixed height, so its suggestions reflect the orientations reached during that scan.
 
 ## CLI Arguments & Options
 
@@ -209,8 +219,8 @@ At least one positional `<url>` or `--sitemap <url>` must be provided.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| *(default)* | — | Suggests `sizes`, `widths`, and `maxWidth` for every visible image and exits with code `0`. |
-| `--check` | `false` | Audits existing `sizes` attributes for drift (`> --tolerance`), unreachable/shadowed entries, invalid syntax, or `srcset` without `sizes`. Exits with code `1` if any issue is found. |
+| *(default)* | — | Prints suggestions and audit findings for each selected image with a positive measured width. A successful scan exits with code `0` even when it finds issues. |
+| `--check` | `false` | Exits with code `1` on any audit issue, including drift above tolerance, unreachable entries, invalid `sizes`, `srcset` without `sizes`, and violations of enabled requirements. |
 
 ### Discovery
 
@@ -218,7 +228,7 @@ At least one positional `<url>` or `--sitemap <url>` must be provided.
 | --- | --- | --- |
 | `--crawl` | `false` | Follows same-origin internal HTML links (`<a href>`) discovered on scanned pages via breadth-first crawl. |
 | `--sitemap <url>` | — | Fetches target URLs from a `sitemap.xml` (supports both `<urlset>` and recursive `<sitemapindex>`). Can be combined with positional URLs. |
-| `--max-pages <n>` | `20` | Maximum total number of pages to scan when crawling or loading from a sitemap. |
+| `--max-pages <n>` | `20` with `--crawl`, unlimited otherwise | Maximum total number of pages to scan across positional URLs, sitemap entries, and crawled links combined. When more pages are discovered than the limit allows, the report notes that additional pages were skipped. |
 
 ### Measurement & Formatting
 
@@ -228,7 +238,7 @@ At least one positional `<url>` or `--sitemap <url>` must be provided.
 | `--max-viewport <px>` | `1920` | Highest viewport width (in CSS pixels) included in the sweep. Also used as the upper bound for unbounded `vw`-based `widths`. |
 | `--unit <px\|rem>` | `px` | Unit used for length values in suggested `sizes` expressions (`px` or `rem`). Breakpoint media queries remain in `px`. |
 | `--root-font-size <px>` | `16` | Initial browser font size in px used to convert/resolve `rem` and `em` units (per WHATWG HTML `<source-size-value>` and W3C Media Queries specs). |
-| `--tolerance <px>` | `1` | Maximum allowed difference (in CSS pixels) between rendered image width and `sizes` evaluation in `--check` mode, and upper bound for linear segment fitting. |
+| `--tolerance <px>` | `1` | Maximum allowed drift in CSS pixels for the declared `sizes`. Suggested `sizes` use the smaller of this tolerance and 1 CSS pixel at each measured viewport. |
 | `--densities <list>` | `1,2` | Comma-separated device pixel ratios (e.g. `1,2,3`) used when deriving `srcset` `widths`. |
 | `--selector <css>` | `img` | CSS selector specifying which image elements to measure (e.g. `main img` or `.hero`). |
 | `--require-auto-fallback` | `false` | Report a missing fallback after `auto` on lazy-loaded images. Existing fallbacks are always audited. |
@@ -238,14 +248,14 @@ For example, `sizes="auto, (min-width: 600px) 600px, 100vw"` uses the values aft
 
 When checking a lazy `auto` image, `suggestedSizes` contains the complete `auto, ...` value. Pass only its explicit fallback to `deriveWidthsFromSizes` or `deriveMaxWidthFromSizes`: those functions derive widths from explicit sizes and cannot evaluate `auto` without a rendered image.
 
-Images without a nonempty `srcset` produce a non-failing warning by default (also available in the JSON report's `warnings` array). `--require-srcset` turns this warning into an issue, causing `--check` and the Playwright matcher to fail. It also reports SVGs and small images where variants might not be useful. Use `--selector` to limit the check to relevant images. The check only detects a nonempty `srcset`; it does not verify the number or suitability of its candidates. `--quiet` only shows issues, not warnings.
+Images without a nonempty `srcset` produce a non-failing warning in `pages[].images[].warnings`. Enable `--require-srcset` in the CLI or `requireSrcset: true` in the Playwright matcher to treat it as an issue. This presence check also covers SVGs and small images. Use `--selector` to limit it to relevant images. A `srcset` on a `<picture>` source counts toward this check. The scanner audits the `sizes` on the `<img>` itself.
 
 ### Output & General
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `--json` | `false` | Prints the full machine-readable `ScanReport` JSON to stdout instead of the formatted terminal report. |
-| `--quiet` | `false` | Suppresses pages/images without issues in terminal output (useful together with `--check`). |
+| `--quiet` | `false` | Prints the summary and only images with audit issues. Their warnings remain visible. Applies to terminal output only. |
 | `-h, --help` | `false` | Prints CLI help text and exits with code `0`. |
 | `-v, --version` | `false` | Prints the package version and exits with code `0`. |
 
@@ -256,7 +266,7 @@ Images without a nonempty `srcset` produce a non-failing warning by default (als
 
 ## Playwright & Library Options (`ScanPageOptions`)
 
-Passed to `scanPage(page, options)` or `expect(page).toHaveAccurateImageSizes(options)` (also inherited by `scanSite(options)`). `scanPage` automatically restores the page's original viewport size and removes all temporary DOM attributes/styles after scanning.
+Pass these options to `scanPage(page, options)`, `expect(page).toHaveAccurateImageSizes(options)`, or `scanSite(options)`.
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -264,12 +274,12 @@ Passed to `scanPage(page, options)` or `expect(page).toHaveAccurateImageSizes(op
 | `maxViewport` | `number` | `1920` | Highest viewport width in px to measure. |
 | `unit` | `'px' \| 'rem'` | `'px'` | Unit for generated `suggestedSizes` strings. |
 | `rootFontSize` | `number` | `16` | Initial browser font size in px for resolving `rem` and `em`. |
-| `tolerance` | `number` | `1` | Maximum allowed drift in px before an image fails audit. |
+| `tolerance` | `number` | `1` | Maximum allowed audit drift in CSS pixels. Suggested `sizes` use the smaller of this tolerance and 1 CSS pixel at each measured viewport. |
 | `densities` | `readonly number[]` | `[1, 2]` | Device pixel ratios for `suggestedWidths`. |
 | `selector` | `string` | `'img'` | CSS selector for images to scan on the page. |
 | `requireAutoFallback` | `boolean` | `false` | Whether to require a fallback after `auto` on lazy-loaded images. Existing fallbacks are always audited. Auto sizes without lazy loading are invalid regardless of this option. |
 | `requireSrcset` | `boolean` | `false` | Report images without a nonempty `srcset` on the image or a `<source>` in its `<picture>`. |
-| `extraViewports` | `readonly number[]` | `[]` | Additional viewport widths to always include in the measurement pass (e.g. narrow custom breakpoints `< 64px` or CSS framework screens). |
+| `extraViewports` | `readonly number[]` | `[]` | Additional widths within the configured viewport range to measure, for example on either side of a custom breakpoint. |
 
 For example, use `await expect(page).toHaveAccurateImageSizes({ requireAutoFallback: true })` to require accurate fallbacks for lazy-loaded `auto` images in a Playwright test.
 
@@ -294,4 +304,7 @@ All utilities are exported from `sizes-scanner` (and `sizesMatchers` additionall
 pnpm test        # Unit + Playwright integration tests
 pnpm check       # TypeScript strict type-checking
 pnpm build       # Compile ESM + declarations to dist/
+pnpm check:web   # Type-check the Astro site
+pnpm build:web   # Build the site
+pnpm test:web    # Build the site and run its browser tests
 ```

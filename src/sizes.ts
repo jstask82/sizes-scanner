@@ -73,6 +73,7 @@ type IntervalSetResult = {
 
 type ParsedSizeSegment = {
   readonly entry: string;
+  readonly browserQuery: string | undefined;
   readonly intervals: readonly Interval[];
   readonly evaluate: (viewportWidth: number) => number;
   readonly usesVw: boolean;
@@ -409,9 +410,16 @@ const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
         };
       }
 
+      // Preserve the configured initial font size in mixed queries such as width + orientation.
+      const browserQuery = exact ? undefined : mediaTokens.map((token) => {
+        if (isTokenDimension(token) && ['rem', 'em'].includes(token[4].unit.toLowerCase())) {
+          return `${token[4].value * rootFontSize}px`;
+        }
+        return token[1];
+      }).join('').trim();
       return {
         remaining: exact ? subtractIntervalSets(state.remaining, intervals) : state.remaining,
-        segments: [...state.segments, { entry, intervals: matched, evaluate, usesVw }],
+        segments: [...state.segments, { entry, intervals: matched, evaluate, usesVw, browserQuery }],
         unreachableEntries: state.unreachableEntries,
       };
     },
@@ -446,7 +454,8 @@ export const findUnreachableSizeEntries = (
 
 /**
  * Evaluates the predicted rendered CSS pixel width of an HTML `sizes` attribute at a specific
- * viewport width, matching browser first-match semantics.
+ * viewport width. The first potentially matching entry is used when a condition
+ * also depends on browser state such as orientation.
  *
  * @param sizes - The HTML `sizes` attribute string.
  * @param viewportWidth - The viewport width in CSS pixels.
@@ -456,13 +465,22 @@ export const evaluateSizesAtViewport = (
   sizes: string,
   viewportWidth: number,
   { rootFontSize = 16 }: Pick<SizesOptions, 'rootFontSize'> = {},
+): number => evaluateParsedSizes(parseSizes(sizes, rootFontSize).segments, sizes, viewportWidth);
+
+const evaluateParsedSizes = (
+  segments: readonly ParsedSizeSegment[],
+  sizes: string,
+  viewportWidth: number,
+  matchingQueries?: ReadonlySet<string>,
 ): number => {
-  const { segments } = parseSizes(sizes, rootFontSize);
   const integerViewport = Math.round(viewportWidth);
-  const matched = segments.find((segment) =>
-    segment.intervals.some(([lo, hi]) => integerViewport >= lo && integerViewport <= hi),
+  const matched = segments.find(({ intervals, browserQuery }) =>
+    intervals.some(([lo, hi]) => integerViewport >= lo && integerViewport <= hi) &&
+    (!browserQuery || !matchingQueries || matchingQueries.has(browserQuery)),
   );
   if (!matched) {
+    // HTML's default source size when none of the media conditions match is 100vw.
+    if (matchingQueries) return viewportWidth;
     throw new Error(`No sizes entry matched viewport width ${viewportWidth}px in "${sizes}"`);
   }
   return matched.evaluate(viewportWidth);
@@ -478,17 +496,28 @@ export const evaluateSizesAtViewport = (
 export const deriveViewportBoundariesFromSizes = (
   sizes: string,
   { rootFontSize = 16 }: Pick<SizesOptions, 'rootFontSize'> = {},
-): number[] => {
-  const { segments } = parseSizes(sizes, rootFontSize);
-  return [
-    ...new Set(
-      segments.flatMap(({ intervals }) =>
-        intervals.flatMap(([lo, hi]) =>
-          [lo, hi].filter((width) => Number.isFinite(width) && width > 0),
-        ),
+): number[] => viewportBoundaries(parseSizes(sizes, rootFontSize).segments);
+
+const viewportBoundaries = (segments: readonly ParsedSizeSegment[]): number[] => [
+  ...new Set(
+    segments.flatMap(({ intervals }) =>
+      intervals.flatMap(([lo, hi]) =>
+        [lo, hi].filter((width) => Number.isFinite(width) && width > 0),
       ),
     ),
-  ].toSorted((a, b) => a - b);
+  ),
+].toSorted((a, b) => a - b);
+
+/** Compile an existing sizes attribute once for the browser's measurement sweep. */
+export const prepareSizesAudit = (sizes: string, rootFontSize: number) => {
+  const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize);
+  return {
+    unreachableEntries,
+    boundaries: viewportBoundaries(segments),
+    queries: segments.flatMap(({ browserQuery }) => browserQuery ? [browserQuery] : []),
+    evaluate: (viewport: number, matchingQueries: ReadonlySet<string>) =>
+      evaluateParsedSizes(segments, sizes, viewport, matchingQueries),
+  };
 };
 
 /**

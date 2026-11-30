@@ -96,49 +96,54 @@ export const parseSitemapXml = (xml: string): ParsedSitemap => {
   return { kind: isIndex ? 'sitemapindex' : 'urlset', locs };
 };
 
-/**
- * Fetches a `sitemap.xml` (recursively resolving `<sitemapindex>` entries) and returns up to
- * `maxPages` normalized page URLs.
- */
-export const fetchSitemapUrls = async (
+/** Default maximum number of pages to scan when link crawling (`--crawl`) is enabled. */
+export const DEFAULT_CRAWL_MAX_PAGES = 20;
+
+const collectSitemapUrls = async (
   sitemapUrl: string,
   maxPages: number,
-  fetchFn: typeof fetch = fetch,
-  visitedSitemaps: ReadonlySet<string> = new Set(),
-): Promise<readonly string[]> => {
-  if (maxPages <= 0 || visitedSitemaps.has(sitemapUrl)) return [];
+  fetchFn: typeof fetch,
+  visitedSitemaps: Set<string>,
+  collected: Set<string>,
+): Promise<void> => {
+  if (collected.size >= maxPages || visitedSitemaps.has(sitemapUrl)) return;
+  visitedSitemaps.add(sitemapUrl);
+
   const response = await fetchFn(sitemapUrl);
   if (!response.ok) {
     throw new Error(`Failed to fetch sitemap "${sitemapUrl}" (HTTP ${response.status})`);
   }
-  const xml = await response.text();
-  const parsed = parseSitemapXml(xml);
-  const nextVisited = new Set([...visitedSitemaps, sitemapUrl]);
+  const parsed = parseSitemapXml(await response.text());
 
   if (parsed.kind === 'urlset') {
-    return [
-      ...new Set(
-        parsed.locs
-          .map((loc) => normalizePageUrl(loc))
-          .filter((url): url is string => url !== undefined),
-      ),
-    ].slice(0, maxPages);
+    for (const loc of parsed.locs) {
+      if (collected.size >= maxPages) break;
+      const normalized = normalizePageUrl(loc);
+      if (normalized !== undefined) {
+        collected.add(normalized);
+      }
+    }
+    return;
   }
 
-  const collected = await parsed.locs.reduce<Promise<readonly string[]>>(
-    async (accPromise, childSitemapUrl) => {
-      const acc = await accPromise;
-      if (acc.length >= maxPages) return acc;
-      const childUrls = await fetchSitemapUrls(
-        childSitemapUrl,
-        maxPages - acc.length,
-        fetchFn,
-        nextVisited,
-      );
-      return [...new Set([...acc, ...childUrls])].slice(0, maxPages);
-    },
-    Promise.resolve([]),
-  );
+  for (const childSitemapUrl of parsed.locs) {
+    if (collected.size >= maxPages) break;
+    await collectSitemapUrls(childSitemapUrl, maxPages, fetchFn, visitedSitemaps, collected);
+  }
+};
 
-  return collected;
+/**
+ * Fetches a `sitemap.xml` (recursively resolving `<sitemapindex>` entries) and returns up to
+ * `maxPages` normalized page URLs (all entries by default).
+ */
+export const fetchSitemapUrls = async (
+  sitemapUrl: string,
+  maxPages = Number.POSITIVE_INFINITY,
+  fetchFn: typeof fetch = fetch,
+  visitedSitemaps: ReadonlySet<string> = new Set(),
+): Promise<readonly string[]> => {
+  if (maxPages <= 0 || visitedSitemaps.has(sitemapUrl)) return [];
+  const collected = new Set<string>();
+  await collectSitemapUrls(sitemapUrl, maxPages, fetchFn, new Set(visitedSitemaps), collected);
+  return [...collected];
 };

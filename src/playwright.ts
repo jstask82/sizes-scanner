@@ -22,7 +22,7 @@ export interface PlaywrightMatcherResult {
  * const expect = baseExpect.extend(sizesMatchers);
  *
  * test('hero & gallery sizes match rendered layout', async ({ page }) => {
- *   await page.goto('/djs', { waitUntil: 'networkidle' });
+ *   await page.goto('/gallery', { waitUntil: 'networkidle' });
  *   await expect(page).toHaveAccurateImageSizes({ tolerance: 1 });
  * });
  * ```
