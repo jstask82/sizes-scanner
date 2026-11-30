@@ -14,12 +14,19 @@ describe('normalizePageUrl & filterSameOriginLinks', () => {
     expect(normalizePageUrl('mailto:test@example.com')).toBeUndefined();
   });
 
-  it('keeps only unique same-origin HTML links', () => {
+  it('keeps only unique same-origin HTML links and enforces explicit allowedOrigins across redirects', () => {
     const links = filterSameOriginLinks(
       ['/djs/', '/djs#team', '/logo.svg', 'https://other.org/page', '/links'],
       'https://example.com/',
     );
     expect(links).toEqual(['https://example.com/djs', 'https://example.com/links']);
+
+    const afterExternalRedirect = filterSameOriginLinks(
+      ['/repo', 'https://example.com/about'],
+      'https://other.org/landing',
+      new Set(['https://example.com']),
+    );
+    expect(afterExternalRedirect).toEqual(['https://example.com/about']);
   });
 });
 

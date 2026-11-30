@@ -72,17 +72,22 @@ export const normalizePageUrl = (rawUrl: string, baseUrl?: string): string | und
   }
 };
 
-/** Resolves relative hrefs against `pageUrl` and keeps only unique same-origin HTML links. */
+/** Resolves relative hrefs against `pageUrl` and keeps only unique HTML links matching `allowedOrigins` (or `pageUrl`'s origin). */
 export const filterSameOriginLinks = (
   hrefs: readonly string[],
   pageUrl: string,
+  allowedOrigins?: ReadonlySet<string>,
 ): readonly string[] => {
-  const origin = new URL(pageUrl).origin;
+  const defaultOrigin = new URL(pageUrl).origin;
   return [
     ...new Set(
       hrefs
         .map((href) => normalizePageUrl(href, pageUrl))
-        .filter((url): url is string => url !== undefined && new URL(url).origin === origin),
+        .filter((url): url is string => {
+          if (url === undefined) return false;
+          const linkOrigin = new URL(url).origin;
+          return allowedOrigins ? allowedOrigins.has(linkOrigin) : linkOrigin === defaultOrigin;
+        }),
     ),
   ];
 };

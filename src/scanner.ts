@@ -208,6 +208,7 @@ const measureWidthsAtViewport = async (
 const scanLoadedPage = async (
   page: PlaywrightPage,
   config: ResolvedPageConfig,
+  allowedOrigins?: ReadonlySet<string>,
 ): Promise<{ readonly scannedPage: ScannedPage; readonly discoveredLinks: readonly string[] }> => {
   const originalViewport = page.viewportSize();
   const viewportHeight = originalViewport?.height ?? DEFAULT_VIEWPORT_HEIGHT;
@@ -223,7 +224,9 @@ const scanLoadedPage = async (
     const pageUrl = page.url();
     return {
       scannedPage: { url: pageUrl, ...layout },
-      discoveredLinks: pageUrl.startsWith('http') ? filterSameOriginLinks(links, pageUrl) : [],
+      discoveredLinks: pageUrl.startsWith('http')
+        ? filterSameOriginLinks(links, pageUrl, allowedOrigins)
+        : [],
     };
   } finally {
     await cleanupDomArtifacts(page);
@@ -249,14 +252,41 @@ const scanUrlInBrowser = async (
   browser: Browser,
   url: string,
   config: ResolvedPageConfig,
-): Promise<{ readonly scannedPage: ScannedPage; readonly discoveredLinks: readonly string[] }> => {
+  {
+    visited,
+    allowedOrigins,
+    enforceOrigin,
+  }: {
+    readonly visited: Set<string>;
+    readonly allowedOrigins: Set<string>;
+    readonly enforceOrigin: boolean;
+  },
+): Promise<
+  | { readonly scannedPage: ScannedPage; readonly discoveredLinks: readonly string[] }
+  | undefined
+> => {
   const context = await browser.newContext({
     viewport: { width: config.maxViewport, height: DEFAULT_VIEWPORT_HEIGHT },
   });
   try {
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'networkidle' });
-    return await scanLoadedPage(page, config);
+    const finalUrl = page.url();
+    const finalOrigin = new URL(finalUrl).origin;
+    if (enforceOrigin && !allowedOrigins.has(finalOrigin)) {
+      return undefined;
+    }
+    const finalNormalized = normalizePageUrl(finalUrl);
+    if (finalNormalized && finalNormalized !== url && visited.has(finalNormalized)) {
+      return undefined;
+    }
+    if (!enforceOrigin) {
+      allowedOrigins.add(finalOrigin);
+    }
+    if (finalNormalized) {
+      visited.add(finalNormalized);
+    }
+    return await scanLoadedPage(page, config, allowedOrigins);
   } finally {
     await context.close();
   }
@@ -298,6 +328,8 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
 
   try {
     const queue = [...initialQueue];
+    const initialSet = new Set(initialQueue);
+    const allowedOrigins = new Set(initialQueue.map((url) => new URL(url).origin));
     const queued = new Set(initialQueue);
     const visited = new Set<string>();
     const pages: ScannedPage[] = [];
@@ -311,7 +343,13 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
       }
 
       visited.add(nextUrl);
-      const { scannedPage, discoveredLinks } = await scanUrlInBrowser(browser, nextUrl, pageConfig);
+      const scanned = await scanUrlInBrowser(browser, nextUrl, pageConfig, {
+        visited,
+        allowedOrigins,
+        enforceOrigin: !initialSet.has(nextUrl),
+      });
+      if (!scanned) continue;
+      const { scannedPage, discoveredLinks } = scanned;
       pages.push(scannedPage);
 
       if (crawl) {

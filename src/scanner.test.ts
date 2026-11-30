@@ -473,4 +473,53 @@ describe('scanSite end-to-end with Playwright', () => {
       await browser.close();
     }
   });
+
+  it('deduplicates same-origin redirects and ignores crawled links redirecting cross-origin', async () => {
+    const externalServer = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html><body><a href="/escaped">Escaped</a><img src="" style="display:block;width:100px;height:50px"></body></html>');
+    });
+    await new Promise<void>((resolve) => externalServer.listen(0, '127.0.0.1', () => resolve()));
+    const externalOrigin = `http://127.0.0.1:${(externalServer.address() as AddressInfo).port}`;
+
+    const redirectServer = createServer((req, res) => {
+      if (req.url === '/external-redirect') {
+        res.writeHead(302, { location: `${externalOrigin}/landing` });
+        res.end();
+        return;
+      }
+      if (req.url === '/old-second') {
+        res.writeHead(301, { location: '/second' });
+        res.end();
+        return;
+      }
+      if (req.url === '/second') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(SECOND_HTML);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(
+        `<!doctype html><html><body><a href="/second">Second</a><a href="/old-second">Old</a><a href="/external-redirect">Ext</a></body></html>`,
+      );
+    });
+    await new Promise<void>((resolve) => redirectServer.listen(0, '127.0.0.1', () => resolve()));
+    const redirectOrigin = `http://127.0.0.1:${(redirectServer.address() as AddressInfo).port}`;
+
+    try {
+      const report = await scanSite({
+        urls: [redirectOrigin],
+        crawl: true,
+        minViewport: 320,
+        maxViewport: 384,
+      });
+      expect(report.pages.map((p) => p.url)).toEqual([
+        `${redirectOrigin}/`,
+        `${redirectOrigin}/second`,
+      ]);
+    } finally {
+      await new Promise<void>((resolve) => redirectServer.close(() => resolve()));
+      await new Promise<void>((resolve) => externalServer.close(() => resolve()));
+    }
+  });
 });
