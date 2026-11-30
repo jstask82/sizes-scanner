@@ -7,6 +7,7 @@ export async function createMeasurement(
   photo: HTMLImageElement,
   cardPhoto: HTMLImageElement,
 ) {
+  const baseUrl = import.meta.env.BASE_URL.replace(/\/$/, '');
   const frame = document.createElement('iframe');
   frame.title = 'Image layout measurement frame';
   frame.tabIndex = -1;
@@ -41,7 +42,7 @@ export async function createMeasurement(
       @media(max-width:639px){.example-header{padding-block:12px}.example-intro{padding-block:20px 16px}}
     </style>
     <style id="layout-style"></style></head><body>
-    <header class="example-header"><span class="example-brand"><img class="example-logo" src="${import.meta.env.BASE_URL}images/alpine-pixel-logo.png" width="112" height="112" alt="" />ALMOST OUTDOORS</span><span>EXPLORE &nbsp; ABOUT</span></header>
+    <header class="example-header"><span class="example-brand"><img class="example-logo" src="${baseUrl}/images/alpine-pixel-logo.png" width="112" height="112" alt="" />ALMOST OUTDOORS</span><span>EXPLORE &nbsp; ABOUT</span></header>
     <main class="layout">
       <div class="example-intro"><small>An entirely fictional field guide</small><h1>Nature, with a little help from AI.</h1><p>All the views. None of the hiking.</p></div>
       <img class="image" alt="">
@@ -87,6 +88,7 @@ export async function createMeasurement(
 
   return {
     frame,
+    rootFontSize,
     setCss(css: string) {
       style.textContent = css;
     },

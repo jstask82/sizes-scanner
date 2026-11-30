@@ -64,7 +64,12 @@ function setMetric(root: HTMLElement, name: string, value: number | undefined, u
   }
 }
 
-export function showResults(images: readonly ScannedImage[], count: number, densities: readonly number[]) {
+export function showResults(
+  images: readonly ScannedImage[],
+  count: number,
+  densities: readonly number[],
+  rootFontSize = 16,
+) {
   const template = byId<HTMLTemplateElement>('image-result-template');
   const content = byId('result-content');
   const issues = images.filter((image) => image.audit.issues.length > 0).length;
@@ -116,6 +121,18 @@ export function showResults(images: readonly ScannedImage[], count: number, dens
     const loading = image.loading?.toLowerCase();
     const isHero = image.selector === '.image';
     const hasAutoSuggestion = image.suggestedSizes.startsWith('auto, ');
+    const usesCustomFontSize = rootFontSize !== 16 && /\drem\b/.test(image.suggestedSizes);
+    const widthsOptionEntries = [
+      ...(densities.join(',') !== '1,2' ? [`densities: [${densities.join(', ')}]`] : []),
+      ...(usesCustomFontSize ? [`rootFontSize: ${rootFontSize}`] : []),
+    ];
+    const sizesExpr = hasAutoSuggestion ? 'fallbackSizes' : 'sizes';
+    const widthsCall = widthsOptionEntries.length
+      ? `deriveWidthsFromSizes(${sizesExpr}, { ${widthsOptionEntries.join(', ')} })`
+      : `deriveWidthsFromSizes(${sizesExpr})`;
+    const maxWidthCall = usesCustomFontSize
+      ? `deriveMaxWidthFromSizes(sizes, { rootFontSize: ${rootFontSize} })`
+      : 'deriveMaxWidthFromSizes(sizes)';
     astro.textContent = [
       '---',
       isHero ? "import { getImage, Image } from 'astro:assets';" : "import { Image } from 'astro:assets';",
@@ -125,9 +142,9 @@ export function showResults(images: readonly ScannedImage[], count: number, dens
       `import ${importName} from '../assets/your-image.jpg';`,
       '',
       ...(hasAutoSuggestion ? [`const fallbackSizes = ${JSON.stringify(image.suggestedSizes.slice(6))};`, "const sizes = `auto, ${fallbackSizes}`;"] : [`const sizes = ${JSON.stringify(image.suggestedSizes)};`]),
-      densities.join(',') === '1,2' ? `const widths = deriveWidthsFromSizes(${hasAutoSuggestion ? 'fallbackSizes' : 'sizes'});` : `const widths = deriveWidthsFromSizes(${hasAutoSuggestion ? 'fallbackSizes' : 'sizes'}, { densities: [${densities.join(', ')}] });`,
+      `const widths = ${widthsCall};`,
       ...(isHero ? [
-        'const maxWidth = deriveMaxWidthFromSizes(sizes);',
+        `const maxWidth = ${maxWidthCall};`,
         'const placeholder = await getImage({',
         `  src: ${importName},`,
         '  width: maxWidth,',

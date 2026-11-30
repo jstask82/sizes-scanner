@@ -65,6 +65,7 @@ test('updates units and detects missing srcsets when enabled', async (t) => {
   assert.match(await logo.locator('.astro-example').textContent(), /SVG logo/);
   assert.equal(await logo.locator('[data-astro-example]').count(), 0);
   await page.getByRole('radio', { name: 'rem', exact: true }).check();
+  assert.equal(await page.locator('#result-content').evaluate((el) => el.hidden), false);
   await page.waitForFunction(() => document.querySelector('[data-suggested-sizes]')?.textContent?.includes('rem'));
   await page.getByLabel('Flag missing srcset').check();
   await page.getByRole('status').filter({ hasText: '3 images detected · 1 with issues' }).waitFor();
@@ -251,4 +252,20 @@ test('shows the complete example with hero, story and cards across viewports', a
     assert.ok(bounds.viewportHeight >= bounds.bodyHeight);
     assert.ok(bounds.hostHeight + 1 >= bounds.frameHeight);
   }
+});
+
+test('passes non-default browser rootFontSize into generated rem Astro snippets', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Page.setFontSizes', { fontSizes: { standard: 20, fixed: 20 } });
+  await page.goto(`http://127.0.0.1:${server.port}`);
+  await page.getByRole('status').filter({ hasText: '3 images detected' }).waitFor();
+  await page.getByRole('radio', { name: 'rem', exact: true }).check();
+  await page.waitForFunction(() =>
+    document.querySelector('.image-result[data-selector=".image"] [data-astro-example]')?.textContent?.includes('rootFontSize: 20'),
+  );
+  const heroExample = await page.locator('.image-result[data-selector=".image"] [data-astro-example]').textContent();
+  assert.match(heroExample, /deriveWidthsFromSizes\(sizes, \{ rootFontSize: 20 \}\)/);
+  assert.match(heroExample, /deriveMaxWidthFromSizes\(sizes, \{ rootFontSize: 20 \}\)/);
 });

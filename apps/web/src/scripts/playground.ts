@@ -75,7 +75,9 @@ async function startPlayground() {
     byId('card-sizes').removeAttribute('aria-invalid');
     revision++;
     setStatus('Updating results …');
-    showMessage('Measuring the image layouts.');
+    if (byId('result-content').hidden) {
+      showMessage('Measuring the image layouts.');
+    }
     window.clearTimeout(scanTimer);
     scanTimer = window.setTimeout(() => { void scan(); }, 80);
   }
@@ -111,7 +113,7 @@ async function startPlayground() {
       const densities = String(new FormData(form).get('densities')).split(',').map(Number);
       const result = await measurement.scan(heroSizes, cardSizes, densities, unit, byId<HTMLInputElement>('require-srcset').checked, byId<HTMLInputElement>('require-auto-fallback').checked);
       if (scanRevision !== revision) return;
-      if (result.images.length) showResults(result.images, result.measuredViewports.length, densities);
+      if (result.images.length) showResults(result.images, result.measuredViewports.length, densities, measurement.rootFontSize);
       else {
         setStatus('No visible image', 'warn');
         showMessage('The image has no width across the measurement range. Check its CSS rules.');
