@@ -519,6 +519,55 @@ describe('scanSite end-to-end with Playwright', () => {
     }
   });
 
+  it('discovers JS-mounted responsive images, escapes special IDs, and suppresses scrollbars under strict CSP', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1200, height: 400 } });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; img-src data:;">
+          </head>
+          <body>
+            <div>
+              <div id="mount"></div>
+            </div>
+            <script>
+              const pageSheet = new CSSStyleSheet();
+              pageSheet.replaceSync('body { margin: 0; } #spacer { height: 2000px; } #\\:r1\\: { display: block; width: 100%; height: 80px; }');
+              document.adoptedStyleSheets = [pageSheet];
+              const mql = window.matchMedia('(max-width: 767px)');
+              const render = () => {
+                const mount = document.getElementById('mount');
+                mount.replaceChildren();
+                if (mql.matches) {
+                  const img = document.createElement('img');
+                  img.id = ':r1:';
+                  img.src = '${SVG_DATA_URI}';
+                  img.srcset = '${SVG_DATA_URI} 400w, ${SVG_DATA_URI} 800w';
+                  img.sizes = '100vw';
+                  mount.append(img);
+                }
+              };
+              mql.addEventListener('change', render);
+              render();
+            </script>
+          </body>
+        </html>`);
+
+      const report = await scanPage(page, { minViewport: 320, maxViewport: 1200 });
+      expect(report.images).toHaveLength(1);
+      const dynamicImg = report.images[0]!;
+      expect(dynamicImg.selector).toBe('#\\:r1\\:');
+      expect(dynamicImg.audit.status).toBe('ok');
+      expect(dynamicImg.suggestedSizes).toBe('100vw');
+      expect(dynamicImg.suggestedMaxWidth).toBe(767);
+      expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(1);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('deduplicates same-origin redirects and ignores crawled links redirecting cross-origin', async () => {
     const externalServer = createServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

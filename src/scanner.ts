@@ -97,8 +97,31 @@ const HIDE_SCROLLBARS_CSS = `
 `;
 
 const DEFAULT_VIEWPORT_HEIGHT = 900;
+const NETWORK_IDLE_SETTLE_MS = 3_000;
 
 type ResolvedPageConfig = Required<ScanPageOptions>;
+
+type RawDomImage = {
+  readonly selector: string;
+  readonly src: string;
+  readonly alt: string;
+  readonly loading: string | null;
+  readonly imgSrcset: string;
+  readonly pictureSources: readonly {
+    readonly srcset: string;
+    readonly sizes: string | null;
+    readonly media: string | null;
+  }[];
+  readonly currentSizes: string | null;
+};
+
+const toLayoutImage = ({ imgSrcset, pictureSources, ...rest }: RawDomImage): LayoutImage => ({
+  id: rest.selector,
+  ...rest,
+  hasSrcset: Boolean(imgSrcset) || pictureSources.length > 0,
+  hasWidthSrcset: hasWidthDescriptorInSrcset(imgSrcset),
+  pictureSources,
+});
 
 const resolvePageConfig = (options: ScanPageOptions): ResolvedPageConfig => ({
   ...resolveLayoutConfig(options),
@@ -107,8 +130,16 @@ const resolvePageConfig = (options: ScanPageOptions): ResolvedPageConfig => ({
 
 const injectScrollbarStyle = async (page: PlaywrightPage): Promise<void> => {
   await page.evaluate((css: string) => {
-    const existing = document.querySelector('style[data-sizes-scanner-style]');
-    if (existing) return;
+    const win = window as Window & { __sizesScannerSheet?: CSSStyleSheet };
+    if (win.__sizesScannerSheet) return;
+    if (typeof CSSStyleSheet !== 'undefined' && Array.isArray(document.adoptedStyleSheets)) {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      win.__sizesScannerSheet = sheet;
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      return;
+    }
+    if (document.querySelector('style[data-sizes-scanner-style]')) return;
     const style = document.createElement('style');
     style.setAttribute('data-sizes-scanner-style', '');
     style.textContent = css;
@@ -118,21 +149,28 @@ const injectScrollbarStyle = async (page: PlaywrightPage): Promise<void> => {
 
 const cleanupDomArtifacts = async (page: PlaywrightPage): Promise<void> => {
   await page.evaluate(() => {
+    const win = window as Window & { __sizesScannerSheet?: CSSStyleSheet };
+    if (win.__sizesScannerSheet && Array.isArray(document.adoptedStyleSheets)) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (sheet) => sheet !== win.__sizesScannerSheet,
+      );
+      delete win.__sizesScannerSheet;
+    }
     document.querySelector('style[data-sizes-scanner-style]')?.remove();
-    Array.from(document.querySelectorAll('[data-sizes-scanner-id]')).forEach((el) =>
-      el.removeAttribute('data-sizes-scanner-id'),
-    );
   });
 };
 
-const tagPageImages = async (
+const inspectPageDom = async (
   page: PlaywrightPage,
   selector: string,
 ): Promise<{ readonly images: readonly LayoutImage[]; readonly links: readonly string[] }> => {
   const { rawImages, links } = await page.evaluate((imgSelector: string) => {
     const buildCssPath = (el: Element): string => {
       const id = el.getAttribute('id');
-      if (id) return `#${id}`;
+      if (id) {
+        const escaped = `#${CSS.escape(id)}`;
+        if (document.querySelectorAll(escaped).length === 1) return escaped;
+      }
       const tag = el.tagName.toLowerCase();
       const parent = el.parentElement;
       if (!parent || tag === 'body' || tag === 'html') return tag;
@@ -142,9 +180,7 @@ const tagPageImages = async (
       return `${buildCssPath(parent)} > ${part}`;
     };
 
-    const rawImages = Array.from(document.querySelectorAll(imgSelector)).map((node, index) => {
-      const id = String(index);
-      node.setAttribute('data-sizes-scanner-id', id);
+    const rawImages = Array.from(document.querySelectorAll(imgSelector)).map((node) => {
       const picture = node.parentElement?.tagName === 'PICTURE' ? node.parentElement : null;
       const pictureChildren = picture ? Array.from(picture.children) : [];
       const nodeIndex = picture ? pictureChildren.indexOf(node) : -1;
@@ -158,14 +194,12 @@ const tagPageImages = async (
               media: s.getAttribute('media')?.trim() || null,
             }))
         : [];
-      const imgSrcset = node.getAttribute('srcset')?.trim() ?? '';
       return {
-        id,
         selector: buildCssPath(node),
         src: node.getAttribute('src') ?? '',
         alt: node.getAttribute('alt') ?? '',
         loading: node.getAttribute('loading'),
-        imgSrcset,
+        imgSrcset: node.getAttribute('srcset')?.trim() ?? '',
         pictureSources,
         currentSizes: node.getAttribute('sizes'),
       };
@@ -178,31 +212,90 @@ const tagPageImages = async (
     return { rawImages, links };
   }, selector);
 
-  const images: readonly LayoutImage[] = rawImages.map(({ imgSrcset, pictureSources, ...rest }) => ({
-    ...rest,
-    hasSrcset: Boolean(imgSrcset) || pictureSources.length > 0,
-    hasWidthSrcset: hasWidthDescriptorInSrcset(imgSrcset),
-    pictureSources,
-  }));
-
-  return { images, links };
+  return { images: rawImages.map(toLayoutImage), links };
 };
 
 const measureWidthsAtViewport = async (
   page: PlaywrightPage,
+  imgSelector: string,
+  knownSelectors: Set<string>,
   viewport: number,
   viewportHeight: number,
   queries: readonly string[],
 ) => {
   await page.setViewportSize({ width: viewport, height: viewportHeight });
-  const { entries, matches } = await page.evaluate((mediaQueries) => ({
-    entries: Array.from(document.querySelectorAll('[data-sizes-scanner-id]')).map((el) => [
-      el.getAttribute('data-sizes-scanner-id') ?? '',
-      el.getBoundingClientRect().width,
-    ] as const),
-    matches: mediaQueries.filter((query) => window.matchMedia(query).matches),
-  }), queries);
-  return { widths: new Map(entries), matchingQueries: new Set(matches) };
+  const { entries, discoveredRaw, matches } = await page.evaluate(
+    async ({ selector, known, mediaQueries }) => {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+        setTimeout(resolve, 32);
+      });
+
+      const knownSet = new Set(known);
+      const buildCssPath = (el: Element): string => {
+        const id = el.getAttribute('id');
+        if (id) {
+          const escaped = `#${CSS.escape(id)}`;
+          if (document.querySelectorAll(escaped).length === 1) return escaped;
+        }
+        const tag = el.tagName.toLowerCase();
+        const parent = el.parentElement;
+        if (!parent || tag === 'body' || tag === 'html') return tag;
+        const siblings = Array.from(parent.children).filter((child) => child.tagName === el.tagName);
+        const index = siblings.indexOf(el) + 1;
+        const part = siblings.length > 1 ? `${tag}:nth-of-type(${index})` : tag;
+        return `${buildCssPath(parent)} > ${part}`;
+      };
+
+      const discovered: RawDomImage[] = [];
+      const entries = Array.from(document.querySelectorAll(selector)).map((node) => {
+        const path = buildCssPath(node);
+        if (!knownSet.has(path)) {
+          knownSet.add(path);
+          const picture = node.parentElement?.tagName === 'PICTURE' ? node.parentElement : null;
+          const pictureChildren = picture ? Array.from(picture.children) : [];
+          const nodeIndex = picture ? pictureChildren.indexOf(node) : -1;
+          const pictureSources = picture
+            ? pictureChildren
+                .slice(0, nodeIndex)
+                .filter((s) => s.tagName === 'SOURCE' && Boolean(s.getAttribute('srcset')?.trim()))
+                .map((s) => ({
+                  srcset: s.getAttribute('srcset')?.trim() ?? '',
+                  sizes: s.getAttribute('sizes'),
+                  media: s.getAttribute('media')?.trim() || null,
+                }))
+            : [];
+          discovered.push({
+            selector: path,
+            src: node.getAttribute('src') ?? '',
+            alt: node.getAttribute('alt') ?? '',
+            loading: node.getAttribute('loading'),
+            imgSrcset: node.getAttribute('srcset')?.trim() ?? '',
+            pictureSources,
+            currentSizes: node.getAttribute('sizes'),
+          });
+        }
+        return [path, node.getBoundingClientRect().width] as const;
+      });
+
+      return {
+        entries,
+        discoveredRaw: discovered,
+        matches: mediaQueries.filter((query) => window.matchMedia(query).matches),
+      };
+    },
+    { selector: imgSelector, known: [...knownSelectors], mediaQueries: queries },
+  );
+
+  const discoveredImages = discoveredRaw.map(toLayoutImage);
+  for (const img of discoveredImages) {
+    knownSelectors.add(img.id);
+  }
+  return {
+    widths: new Map(entries),
+    matchingQueries: new Set(matches),
+    discoveredImages,
+  };
 };
 
 const scanLoadedPage = async (
@@ -215,10 +308,12 @@ const scanLoadedPage = async (
 
   await injectScrollbarStyle(page);
   try {
-    const { images: rawImages, links } = await tagPageImages(page, config.selector);
+    const { images: rawImages, links } = await inspectPageDom(page, config.selector);
+    const knownSelectors = new Set(rawImages.map((img) => img.id));
     const layout = await scanImageLayout(
       rawImages,
-      (viewport, queries) => measureWidthsAtViewport(page, viewport, viewportHeight, queries),
+      (viewport, queries) =>
+        measureWidthsAtViewport(page, config.selector, knownSelectors, viewport, viewportHeight, queries),
       config,
     );
     const pageUrl = page.url();
@@ -270,7 +365,8 @@ const scanUrlInBrowser = async (
   });
   try {
     const page = await context.newPage();
-    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForLoadState('networkidle', { timeout: NETWORK_IDLE_SETTLE_MS }).catch(() => {});
     const finalUrl = page.url();
     const finalOrigin = new URL(finalUrl).origin;
     if (enforceOrigin && !allowedOrigins.has(finalOrigin)) {

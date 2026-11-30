@@ -386,7 +386,11 @@ const auditExistingSizes = (
   return { status, issues, maxDrift, worstDrift, unreachableEntries };
 };
 
-type ViewportMeasurement = { widths: ReadonlyMap<string, number>; matchingQueries: ReadonlySet<string> };
+type ViewportMeasurement = {
+  readonly widths: ReadonlyMap<string, number>;
+  readonly matchingQueries: ReadonlySet<string>;
+  readonly discoveredImages?: readonly LayoutImage[];
+};
 type MeasureWidths = (viewport: number, queries: readonly string[]) => ViewportMeasurement | Promise<ViewportMeasurement>;
 
 /** Scan image layouts using the host's viewport measurement function, in a browser or in Playwright. */
@@ -399,29 +403,34 @@ export const scanImageLayout = async (
   const audits = new Map<string, PreparedAudit>();
   const queries = new Set<string>();
   const boundaries = [...config.extraViewports];
-  const registerSizes = (rawSizes: string | null | undefined) => {
+  const registerSizes = (rawSizes: string | null | undefined): readonly number[] => {
     const sizes = explicitSizes(rawSizes ?? '');
-    if (!sizes || audits.has(sizes)) return;
+    if (!sizes) return [];
+    const existing = audits.get(sizes);
+    if (existing) {
+      return existing instanceof Error ? [] : existing.boundaries;
+    }
     try {
       const prepared = prepareSizesAudit(sizes, config.rootFontSize);
       audits.set(sizes, prepared);
-      boundaries.push(...prepared.boundaries);
       for (const query of prepared.queries) queries.add(query);
+      return prepared.boundaries;
     } catch (error) {
       audits.set(sizes, error instanceof Error ? error : new Error(String(error)));
+      return [];
     }
   };
 
-  for (const { currentSizes, pictureSources } of rawImages) {
-    registerSizes(currentSizes);
+  const registerImageMetadata = ({ currentSizes, pictureSources }: LayoutImage): readonly number[] => {
+    const addedBoundaries: number[] = [...registerSizes(currentSizes)];
     for (const source of pictureSources ?? []) {
       if (hasWidthDescriptorInSrcset(source.srcset) || source.sizes?.trim()) {
-        registerSizes(source.sizes);
+        addedBoundaries.push(...registerSizes(source.sizes));
       }
       if (source.media) {
         queries.add(source.media);
         try {
-          boundaries.push(
+          addedBoundaries.push(
             ...deriveViewportBoundariesFromSizes(`${source.media} 1px, 1px`, {
               rootFontSize: config.rootFontSize,
             }),
@@ -431,16 +440,42 @@ export const scanImageLayout = async (
         }
       }
     }
+    return addedBoundaries;
+  };
+
+  for (const image of rawImages) {
+    boundaries.push(...registerImageMetadata(image));
   }
-  const mediaQueries = [...queries];
+  const orderedImages: LayoutImage[] = [...rawImages];
   const samplesById = new Map<string, AuditSample[]>(rawImages.map(({ id }) => [id, []]));
+  const measuredHistory: { readonly viewport: number; readonly matchingQueries: ReadonlySet<string> }[] = [];
   const measuredViewports = new Set<number>();
   let viewports = buildInitialViewports(config.minViewport, config.maxViewport, boundaries);
 
   for (let round = 0; round <= MAX_REFINEMENT_ROUNDS && viewports.length > 0; round++) {
+    const dynamicBoundaries: number[] = [];
     for (const viewport of viewports) {
-      const { widths, matchingQueries } = await measureWidths(viewport, mediaQueries);
+      const prevQueryCount = queries.size;
+      let measurement = await measureWidths(viewport, [...queries]);
+      for (const discovered of measurement.discoveredImages ?? []) {
+        if (samplesById.has(discovered.id)) continue;
+        orderedImages.push(discovered);
+        dynamicBoundaries.push(...registerImageMetadata(discovered));
+        samplesById.set(
+          discovered.id,
+          measuredHistory.map((prev) => ({
+            viewport: prev.viewport,
+            width: 0,
+            matchingQueries: prev.matchingQueries,
+          })),
+        );
+      }
+      if (queries.size > prevQueryCount) {
+        measurement = await measureWidths(viewport, [...queries]);
+      }
+      const { widths, matchingQueries } = measurement;
       measuredViewports.add(viewport);
+      measuredHistory.push({ viewport, matchingQueries });
       for (const [id, samples] of samplesById) {
         samples.push({ viewport, width: widths.get(id) ?? 0, matchingQueries });
       }
@@ -449,11 +484,16 @@ export const scanImageLayout = async (
     for (const samples of samplesById.values()) {
       samples.sort((a, b) => a.viewport - b.viewport);
     }
+    const clampedDynamic = dynamicBoundaries.filter(
+      (bp) => bp >= config.minViewport && bp <= config.maxViewport,
+    );
     const midpoints = [...samplesById.values()].flatMap((samples) => findRefinementMidpoints(samples, 0.15));
-    viewports = [...new Set(midpoints)].filter((vp) => !measuredViewports.has(vp)).sort((a, b) => a - b);
+    viewports = [...new Set([...clampedDynamic, ...midpoints])]
+      .filter((vp) => !measuredViewports.has(vp))
+      .sort((a, b) => a - b);
   }
 
-  const images = rawImages.flatMap((rawImage): readonly ScannedImage[] => {
+  const images = orderedImages.flatMap((rawImage): readonly ScannedImage[] => {
     const allSamples = samplesById.get(rawImage.id) ?? [];
     const visibleSamples = allSamples.filter((sample) => sample.width > 0);
     if (visibleSamples.length === 0) return [];
