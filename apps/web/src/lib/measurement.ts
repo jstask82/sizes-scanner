@@ -1,5 +1,5 @@
-import { hasWidthDescriptorInSrcset, scanImageLayout } from '../../../../src/layout.js';
-import type { SizeUnit } from '../../../../src/sizes.js';
+import { hasWidthDescriptorInSrcset, scanImageLayout } from 'sizes-scanner/layout';
+import type { SizeUnit } from 'sizes-scanner';
 import { heroPlaceholder, viewportRange } from './example';
 
 export async function createMeasurement(

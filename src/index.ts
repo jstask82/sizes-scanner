@@ -30,6 +30,14 @@ export {
 } from './crawl.js';
 
 export {
+  hasWidthDescriptorInSrcset,
+  scanImageLayout,
+  type LayoutImage,
+  type LayoutScanOptions,
+  type PictureSource,
+} from './layout.js';
+
+export {
   buildInitialViewports,
   scanPage,
   scanSite,

@@ -91,7 +91,11 @@ export const formatPageIssues = (page: ScannedPage, color = false): string =>
 /** Formats a full {@link ScanReport} as a human-readable terminal report. */
 export const formatTerminalReport = (
   report: ScanReport,
-  { check, quiet, color = Boolean(process.stdout.isTTY) }: FormatReportOptions,
+  {
+    check,
+    quiet,
+    color = typeof process !== 'undefined' && Boolean(process.stdout?.isTTY),
+  }: FormatReportOptions,
 ): string => {
   const pageBlocks = report.pages
     .map((page) => formatPageBlock(page, { quiet, color }))

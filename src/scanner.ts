@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import {
   DEFAULT_CRAWL_MAX_PAGES,
   fetchSitemapUrls,
@@ -420,6 +420,7 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
     throw new Error('No valid HTTP(S) URLs to scan');
   }
 
+  const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true });
 
   try {

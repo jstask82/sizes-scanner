@@ -1,4 +1,4 @@
-import type { ScannedImage } from '../../../../src/layout.js';
+import type { ScannedImage } from 'sizes-scanner';
 import { byId, formatWidth } from '../lib/dom';
 
 const statusLabels = {
