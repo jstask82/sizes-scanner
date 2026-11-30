@@ -233,7 +233,7 @@ describe('scanSite end-to-end with Playwright', () => {
     await expect(scanSite({ urls: [baseUrl], maxPages: 0 })).rejects.toThrow(/maxPages/);
   });
 
-  it('limits suggestion error to 1px for a 5px audit tolerance and to 0.25px for a 0.25px tolerance', async () => {
+  it('limits suggestion error to 1px for a 5px audit tolerance and handles sub-0.25px tolerances', async () => {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();
@@ -250,6 +250,13 @@ describe('scanSite end-to-end with Playwright', () => {
           expect(Math.abs(suggested - (viewport / 2 + 1.5))).toBeLessThanOrEqual(maxError);
         }
       }
+
+      await page.setContent(
+        '<img sizes="50vw" style="display: block; width: calc((100vw - 40px) / 3); height: 10px">',
+      );
+      const tight = await scanPage(page, { ...range, tolerance: 0.1 });
+      expect(tight.images[0]?.suggestedSizes).toBe('calc((100vw - 40px) / 3)');
+      expect(tight.images[0]?.fitMaxError).toBeLessThanOrEqual(0.1);
     } finally {
       await browser.close();
     }

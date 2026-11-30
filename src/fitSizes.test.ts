@@ -91,4 +91,16 @@ describe('fitSizesFromSamples', () => {
     expect(fit.sizes).toBe('240px');
     expect(fit.segments).toHaveLength(1);
   });
+
+  it('segments fractional widths under tight tolerances (< 0.25px) without failing at index 0', () => {
+    const gridSamples = sampleCurve([320, 640, 960], (v) => (v - 40) / 3);
+    const gridFit = fitSizesFromSamples(gridSamples, { tolerance: 0.1 });
+    expect(gridFit.sizes).toBe('calc((100vw - 40px) / 3)');
+    expect(gridFit.maxError).toBeLessThanOrEqual(0.1);
+
+    const quarterPxSamples = sampleCurve([320, 640, 960], (v) => 0.5 * v + 1.25);
+    const quarterFit = fitSizesFromSamples(quarterPxSamples, { tolerance: 0.1 });
+    expect(quarterFit.sizes).toBe('calc(50vw + 1.25px)');
+    expect(quarterFit.maxError).toBe(0);
+  });
 });

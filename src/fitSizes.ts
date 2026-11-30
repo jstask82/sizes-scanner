@@ -189,10 +189,15 @@ const fitLinearSegment = (
   if (slice.length === 0) return undefined;
 
   const meanW = slice.reduce((sum, s) => sum + s.width, 0) / slice.length;
-  const constantCandidates = [Math.round(meanW), Math.round(meanW * 2) / 2]
-    .map((px, idx) =>
-      scoreFormula(slice, { kind: 'constant', px }, idx === 0 ? 0 : 0.5, tolerance),
-    )
+  const constantSpecs: readonly (readonly [px: number, complexity: number])[] = [
+    [Math.round(meanW), 0],
+    [Math.round(meanW * 2) / 2, 0.5],
+    [roundTo(meanW, 2), 0.75],
+    [roundTo(meanW, 4), 0.9],
+    ...(slice.length === 1 && slice[0] ? ([[slice[0].width, 0.95]] as const) : []),
+  ];
+  const constantCandidates = constantSpecs
+    .map(([px, complexity]) => scoreFormula(slice, { kind: 'constant', px }, complexity, tolerance))
     .filter((fit): fit is CandidateFit => fit !== undefined);
 
   const ols = computeOls(slice);
@@ -241,8 +246,20 @@ const fitLinearSegment = (
             tolerance,
           )
         : undefined;
+    const fineOffset = roundTo(meanOffset, 2);
+    const fineFit =
+      fineOffset !== intOffset && fineOffset !== halfOffset
+        ? scoreFormula(
+            slice,
+            { kind: 'vw', vwPercent, offsetPx: fineOffset },
+            baseComplexity + 1.75,
+            tolerance,
+          )
+        : undefined;
 
-    return [zeroFit, intFit, halfFit].filter((fit): fit is CandidateFit => fit !== undefined);
+    return [zeroFit, intFit, halfFit, fineFit].filter(
+      (fit): fit is CandidateFit => fit !== undefined,
+    );
   });
 
   const fractionCandidates = CLEAN_FRACTIONS.flatMap(
@@ -252,6 +269,7 @@ const fitLinearSegment = (
         slice.reduce((sum, s) => sum + (s.width - slope * s.viewport) * denominator, 0) /
         slice.length;
       const totalOffsetPx = Math.round(rawTotalOffset);
+      const fineTotalOffsetPx = roundTo(rawTotalOffset, 2);
       const zeroFit = scoreFormula(
         slice,
         { kind: 'fraction', numerator, denominator, totalOffsetPx: 0 },
@@ -264,13 +282,24 @@ const fitLinearSegment = (
         totalOffsetPx === 0 ? 1.2 : 2.1,
         tolerance,
       );
-      return [zeroFit, offsetFit].filter((fit): fit is CandidateFit => fit !== undefined);
+      const fineOffsetFit =
+        fineTotalOffsetPx !== totalOffsetPx
+          ? scoreFormula(
+              slice,
+              { kind: 'fraction', numerator, denominator, totalOffsetPx: fineTotalOffsetPx },
+              2.3,
+              tolerance,
+            )
+          : undefined;
+      return [zeroFit, offsetFit, fineOffsetFit].filter(
+        (fit): fit is CandidateFit => fit !== undefined,
+      );
     },
   );
 
   const generalFit =
     ols.slope > 0
-      ? scoreFormula(
+      ? (scoreFormula(
           slice,
           {
             kind: 'vw',
@@ -279,7 +308,17 @@ const fitLinearSegment = (
           },
           4,
           tolerance,
-        )
+        ) ??
+        scoreFormula(
+          slice,
+          {
+            kind: 'vw',
+            vwPercent: roundTo(ols.slope * 100, 4),
+            offsetPx: roundTo(ols.intercept, 4),
+          },
+          4.5,
+          tolerance,
+        ))
       : undefined;
 
   const allCandidates = [
