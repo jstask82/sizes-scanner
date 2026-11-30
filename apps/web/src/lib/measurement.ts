@@ -1,4 +1,4 @@
-import { scanImageLayout } from '../../../../src/layout.js';
+import { hasWidthDescriptorInSrcset, scanImageLayout } from '../../../../src/layout.js';
 import type { SizeUnit } from '../../../../src/sizes.js';
 import { heroPlaceholder, viewportRange } from './example';
 
@@ -106,15 +106,19 @@ export async function createMeasurement(
       image.setAttribute('sizes', heroSizes);
       cardImage.setAttribute('sizes', cardSizes);
       const images = [...doc.querySelectorAll('img')];
-      const describeImage = (element: HTMLImageElement, index: number) => ({
-        id: String(index),
-        selector: element.className ? `.${element.className.split(/\s+/).join('.')}` : `img:nth-of-type(${index + 1})`,
-        src: element.getAttribute('src') ?? '',
-        alt: element.alt,
-        loading: element.getAttribute('loading'),
-        hasSrcset: Boolean(element.getAttribute('srcset')),
-        currentSizes: element.getAttribute('sizes'),
-      });
+      const describeImage = (element: HTMLImageElement, index: number) => {
+        const imgSrcset = element.getAttribute('srcset')?.trim() ?? '';
+        return {
+          id: String(index),
+          selector: element.className ? `.${element.className.split(/\s+/).join('.')}` : `img:nth-of-type(${index + 1})`,
+          src: element.getAttribute('src') ?? '',
+          alt: element.alt,
+          loading: element.getAttribute('loading'),
+          hasSrcset: Boolean(imgSrcset),
+          hasWidthSrcset: hasWidthDescriptorInSrcset(imgSrcset),
+          currentSizes: element.getAttribute('sizes'),
+        };
+      };
       return scanImageLayout(
         images.map(describeImage),
         (viewport, queries) => {

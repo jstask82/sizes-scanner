@@ -6,6 +6,7 @@ import {
   normalizePageUrl,
 } from './crawl.js';
 import {
+  hasWidthDescriptorInSrcset,
   resolveLayoutConfig,
   scanImageLayout,
   type LayoutImage,
@@ -127,8 +128,8 @@ const cleanupDomArtifacts = async (page: PlaywrightPage): Promise<void> => {
 const tagPageImages = async (
   page: PlaywrightPage,
   selector: string,
-): Promise<{ readonly images: readonly LayoutImage[]; readonly links: readonly string[] }> =>
-  page.evaluate((imgSelector: string) => {
+): Promise<{ readonly images: readonly LayoutImage[]; readonly links: readonly string[] }> => {
+  const { rawImages, links } = await page.evaluate((imgSelector: string) => {
     const buildCssPath = (el: Element): string => {
       const id = el.getAttribute('id');
       if (id) return `#${id}`;
@@ -141,22 +142,31 @@ const tagPageImages = async (
       return `${buildCssPath(parent)} > ${part}`;
     };
 
-    const images = Array.from(document.querySelectorAll(imgSelector)).map((node, index) => {
+    const rawImages = Array.from(document.querySelectorAll(imgSelector)).map((node, index) => {
       const id = String(index);
       node.setAttribute('data-sizes-scanner-id', id);
-      const picture = node.closest('picture');
-      const hasPictureSourceSrcset = picture
-        ? Array.from(picture.children).some((s) =>
-            s.tagName === 'SOURCE' && Boolean(s.getAttribute('srcset')?.trim()),
-          )
-        : false;
+      const picture = node.parentElement?.tagName === 'PICTURE' ? node.parentElement : null;
+      const pictureChildren = picture ? Array.from(picture.children) : [];
+      const nodeIndex = picture ? pictureChildren.indexOf(node) : -1;
+      const pictureSources = picture
+        ? pictureChildren
+            .slice(0, nodeIndex)
+            .filter((s) => s.tagName === 'SOURCE' && Boolean(s.getAttribute('srcset')?.trim()))
+            .map((s) => ({
+              srcset: s.getAttribute('srcset')?.trim() ?? '',
+              sizes: s.getAttribute('sizes'),
+              media: s.getAttribute('media')?.trim() || null,
+            }))
+        : [];
+      const imgSrcset = node.getAttribute('srcset')?.trim() ?? '';
       return {
         id,
         selector: buildCssPath(node),
         src: node.getAttribute('src') ?? '',
         alt: node.getAttribute('alt') ?? '',
         loading: node.getAttribute('loading'),
-        hasSrcset: Boolean(node.getAttribute('srcset')?.trim()) || hasPictureSourceSrcset,
+        imgSrcset,
+        pictureSources,
         currentSizes: node.getAttribute('sizes'),
       };
     });
@@ -165,8 +175,18 @@ const tagPageImages = async (
       .map((a) => a.getAttribute('href') ?? '')
       .filter(Boolean);
 
-    return { images, links };
+    return { rawImages, links };
   }, selector);
+
+  const images: readonly LayoutImage[] = rawImages.map(({ imgSrcset, pictureSources, ...rest }) => ({
+    ...rest,
+    hasSrcset: Boolean(imgSrcset) || pictureSources.length > 0,
+    hasWidthSrcset: hasWidthDescriptorInSrcset(imgSrcset),
+    pictureSources,
+  }));
+
+  return { images, links };
+};
 
 const measureWidthsAtViewport = async (
   page: PlaywrightPage,

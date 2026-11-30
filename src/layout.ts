@@ -6,6 +6,7 @@ import {
 } from './fitSizes.js';
 import {
   deriveMaxWidthFromSizes,
+  deriveViewportBoundariesFromSizes,
   deriveWidthsFromSizes,
   prepareSizesAudit,
   type SizeUnit,
@@ -100,6 +101,13 @@ export interface ScannedImage {
   readonly audit: ImageAuditResult;
 }
 
+/** Preceding `<source>` element inside an enclosing `<picture>`. */
+export interface PictureSource {
+  readonly srcset: string;
+  readonly sizes: string | null;
+  readonly media: string | null;
+}
+
 /** Image metadata read before the viewport sweep. Width measurements use the same id. */
 export type LayoutImage = {
   readonly id: string;
@@ -108,7 +116,41 @@ export type LayoutImage = {
   readonly alt: string;
   readonly loading: string | null;
   readonly hasSrcset: boolean;
+  readonly hasWidthSrcset?: boolean;
+  readonly pictureSources?: readonly PictureSource[];
   readonly currentSizes: string | null;
+};
+
+/** Returns `true` when an HTML `srcset` attribute contains at least one positive width (`w`) descriptor. */
+export const hasWidthDescriptorInSrcset = (srcset: string): boolean => {
+  let i = 0;
+  const len = srcset.length;
+  while (i < len) {
+    while (i < len && (/[\t\n\f\r ]/.test(srcset[i]!) || srcset[i] === ',')) i++;
+    if (i >= len) break;
+    const urlStart = i;
+    while (i < len && !/[\t\n\f\r ]/.test(srcset[i]!)) i++;
+    if (srcset.slice(urlStart, i).endsWith(',')) continue;
+    let inParens = false;
+    const descStart = i;
+    while (i < len) {
+      const ch = srcset[i]!;
+      if (ch === '(') inParens = true;
+      else if (ch === ')') inParens = false;
+      else if (ch === ',' && !inParens) break;
+      i++;
+    }
+    const descriptors = srcset
+      .slice(descStart, i)
+      .trim()
+      .split(/[\t\n\f\r ]+/)
+      .filter(Boolean);
+    if (descriptors.some((d) => /^\d+w$/i.test(d) && Number.parseInt(d, 10) > 0)) {
+      return true;
+    }
+    if (i < len && srcset[i] === ',') i++;
+  }
+  return false;
 };
 
 const COARSE_STEP_PX = 64;
@@ -152,6 +194,46 @@ type PreparedAudit = ReturnType<typeof prepareSizesAudit> | Error;
 
 const explicitSizes = (sizes: string) => sizes.trim().replace(/^auto(?:,|$)/i, '').trim();
 
+type SingleSizesCheck =
+  | { readonly kind: 'auto' }
+  | { readonly kind: 'missing-auto-fallback' }
+  | { readonly kind: 'invalid'; readonly issue: string }
+  | {
+      readonly kind: 'prepared';
+      readonly usesAuto: boolean;
+      readonly prepared: ReturnType<typeof prepareSizesAudit>;
+    };
+
+const checkSizesAttribute = (
+  rawSizes: string,
+  isLazy: boolean,
+  requireAutoFallback: boolean,
+  audits: ReadonlyMap<string, PreparedAudit>,
+): SingleSizesCheck => {
+  const normalizedSizes = rawSizes.trim().toLowerCase();
+  const usesAuto = normalizedSizes === 'auto' || normalizedSizes.startsWith('auto,');
+  if (usesAuto && !isLazy) {
+    return { kind: 'invalid', issue: 'sizes="auto" requires loading="lazy"' };
+  }
+
+  const sizesToAudit = explicitSizes(rawSizes);
+  if (usesAuto && !sizesToAudit) {
+    return requireAutoFallback ? { kind: 'missing-auto-fallback' } : { kind: 'auto' };
+  }
+
+  const prepared = audits.get(sizesToAudit);
+  if (!prepared) {
+    return { kind: 'invalid', issue: `Invalid sizes attribute: "${rawSizes}"` };
+  }
+  if (prepared instanceof Error) {
+    return {
+      kind: 'invalid',
+      issue: `Invalid ${usesAuto ? 'sizes fallback' : 'sizes attribute'}: ${prepared.message}`,
+    };
+  }
+  return { kind: 'prepared', usesAuto, prepared };
+};
+
 const auditExistingSizes = (
   image: LayoutImage,
   visibleSamples: readonly AuditSample[],
@@ -162,38 +244,70 @@ const auditExistingSizes = (
   }: Pick<Required<LayoutScanOptions>, 'tolerance' | 'requireAutoFallback'>,
 ): ImageAuditResult => {
   const { currentSizes, hasSrcset } = image;
-  if (!currentSizes || currentSizes.trim() === '') {
-    return hasSrcset
-      ? {
-          status: 'missing',
-          issues: ['Image has srcset without a sizes attribute'],
-          maxDrift: undefined,
-          worstDrift: undefined,
-          unreachableEntries: [],
-        }
-      : {
-          status: 'no-sizes',
-          issues: [],
-          maxDrift: undefined,
-          worstDrift: undefined,
-          unreachableEntries: [],
-        };
-  }
+  const imgSizes = currentSizes?.trim() ? currentSizes : null;
+  const imgHasWidthSrcset = image.hasWidthSrcset ?? (image.pictureSources ? false : hasSrcset);
+  const pictureSources = image.pictureSources ?? [];
+  const widthSources = pictureSources.filter((source) => hasWidthDescriptorInSrcset(source.srcset));
 
-  const normalizedSizes = currentSizes.trim().toLowerCase();
-  const usesAuto = normalizedSizes === 'auto' || normalizedSizes.startsWith('auto,');
-  if (usesAuto && image.loading?.toLowerCase() !== 'lazy') {
+  const missingImgSizes = imgHasWidthSrcset && !imgSizes;
+  const missingSourceSizes = widthSources.some((source) => !source.sizes?.trim() && !imgSizes);
+  if (missingImgSizes || missingSourceSizes) {
     return {
-      status: 'invalid',
-      issues: ['sizes="auto" requires loading="lazy"'],
+      status: 'missing',
+      issues: ['Image has srcset without a sizes attribute'],
       maxDrift: undefined,
       worstDrift: undefined,
       unreachableEntries: [],
     };
   }
 
-  const sizesToAudit = explicitSizes(currentSizes);
-  if (usesAuto && !sizesToAudit && !requireAutoFallback) {
+  const distinctSizes = [
+    ...new Set([
+      ...(imgSizes ? [imgSizes] : []),
+      ...widthSources.map((s) => s.sizes?.trim()).filter((s): s is string => Boolean(s)),
+    ]),
+  ];
+
+  if (distinctSizes.length === 0) {
+    return {
+      status: 'no-sizes',
+      issues: [],
+      maxDrift: undefined,
+      worstDrift: undefined,
+      unreachableEntries: [],
+    };
+  }
+
+  const isLazy = image.loading?.toLowerCase() === 'lazy';
+  const checks = new Map(
+    distinctSizes.map((raw) => [raw, checkSizesAttribute(raw, isLazy, requireAutoFallback, audits)]),
+  );
+
+  for (const check of checks.values()) {
+    if (check.kind === 'invalid') {
+      return {
+        status: 'invalid',
+        issues: [check.issue],
+        maxDrift: undefined,
+        worstDrift: undefined,
+        unreachableEntries: [],
+      };
+    }
+  }
+
+  for (const check of checks.values()) {
+    if (check.kind === 'missing-auto-fallback') {
+      return {
+        status: 'missing',
+        issues: ['Missing explicit sizes fallback after auto'],
+        maxDrift: undefined,
+        worstDrift: undefined,
+        unreachableEntries: [],
+      };
+    }
+  }
+
+  if ([...checks.values()].every((check) => check.kind === 'auto')) {
     return {
       status: 'auto',
       issues: [],
@@ -203,57 +317,72 @@ const auditExistingSizes = (
     };
   }
 
-  if (usesAuto && !sizesToAudit) {
-    return {
-      status: 'missing',
-      issues: ['Missing explicit sizes fallback after auto'],
-      maxDrift: undefined,
-      worstDrift: undefined,
-      unreachableEntries: [],
-    };
-  }
+  const unreachableEntries = [
+    ...new Set(
+      [...checks.values()].flatMap((check) =>
+        check.kind === 'prepared' ? check.prepared.unreachableEntries : [],
+      ),
+    ),
+  ];
+  const unreachableIssues =
+    unreachableEntries.length > 0
+      ? [`Unreachable sizes entries: ${unreachableEntries.join(', ')}`]
+      : [];
 
+  let worstDrift: DriftSample | undefined;
+  let activeUsesAuto = false;
   try {
-    const prepared = audits.get(sizesToAudit)!;
-    if (prepared instanceof Error) throw prepared;
-    const { unreachableEntries } = prepared;
-    const unreachableIssues =
-      unreachableEntries.length > 0
-        ? [`Unreachable sizes entries: ${unreachableEntries.join(', ')}`]
-        : [];
-
-    const worstDrift = visibleSamples.reduce<DriftSample | undefined>((worst, { viewport, width, matchingQueries }) => {
-      const predictedWidth = prepared.evaluate(viewport, matchingQueries);
-      const diff = Math.abs(width - predictedWidth);
-      if (!worst || diff > worst.diff) {
-        return { viewport, renderedWidth: width, predictedWidth, diff };
-      }
-      return worst;
-    }, undefined);
-
-    const maxDrift = worstDrift?.diff;
-    const driftIssues =
-      worstDrift && worstDrift.diff > tolerance
-        ? [
-            `Max drift ${worstDrift.diff.toFixed(1)}px at ${worstDrift.viewport}px viewport (rendered ${worstDrift.renderedWidth.toFixed(1)}px vs sizes ${worstDrift.predictedWidth.toFixed(1)}px)`,
-          ]
-        : [];
-
-    const issues = [...unreachableIssues, ...driftIssues];
-    const status: ImageAuditStatus =
-      unreachableIssues.length > 0 ? 'unreachable' : driftIssues.length > 0 ? 'drift' : 'ok';
-
-    return { status, issues, maxDrift, worstDrift, unreachableEntries };
+    worstDrift = visibleSamples.reduce<DriftSample | undefined>(
+      (worst, { viewport, width, matchingQueries }) => {
+        const activeSource = pictureSources.find(
+          (source) => !source.media || matchingQueries.has(source.media),
+        );
+        let activeSizes: string | null;
+        if (activeSource) {
+          if (!hasWidthDescriptorInSrcset(activeSource.srcset) && !activeSource.sizes?.trim()) {
+            return worst;
+          }
+          activeSizes = activeSource.sizes?.trim() || imgSizes;
+        } else {
+          activeSizes = imgSizes;
+        }
+        if (!activeSizes) return worst;
+        const check = checks.get(activeSizes);
+        if (!check || check.kind !== 'prepared') return worst;
+        activeUsesAuto = check.usesAuto;
+        const predictedWidth = check.prepared.evaluate(viewport, matchingQueries);
+        const diff = Math.abs(width - predictedWidth);
+        if (!worst || diff > worst.diff) {
+          return { viewport, renderedWidth: width, predictedWidth, diff };
+        }
+        return worst;
+      },
+      undefined,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
       status: 'invalid',
-      issues: [`Invalid ${usesAuto ? 'sizes fallback' : 'sizes attribute'}: ${message}`],
+      issues: [`Invalid ${activeUsesAuto ? 'sizes fallback' : 'sizes attribute'}: ${message}`],
       maxDrift: undefined,
       worstDrift: undefined,
       unreachableEntries: [],
     };
   }
+
+  const maxDrift = worstDrift?.diff;
+  const driftIssues =
+    worstDrift && worstDrift.diff > tolerance
+      ? [
+          `Max drift ${worstDrift.diff.toFixed(1)}px at ${worstDrift.viewport}px viewport (rendered ${worstDrift.renderedWidth.toFixed(1)}px vs sizes ${worstDrift.predictedWidth.toFixed(1)}px)`,
+        ]
+      : [];
+
+  const issues = [...unreachableIssues, ...driftIssues];
+  const status: ImageAuditStatus =
+    unreachableIssues.length > 0 ? 'unreachable' : driftIssues.length > 0 ? 'drift' : 'ok';
+
+  return { status, issues, maxDrift, worstDrift, unreachableEntries };
 };
 
 type ViewportMeasurement = { widths: ReadonlyMap<string, number>; matchingQueries: ReadonlySet<string> };
@@ -269,9 +398,9 @@ export const scanImageLayout = async (
   const audits = new Map<string, PreparedAudit>();
   const queries = new Set<string>();
   const boundaries = [...config.extraViewports];
-  for (const { currentSizes } of rawImages) {
-    const sizes = explicitSizes(currentSizes ?? '');
-    if (!sizes || audits.has(sizes)) continue;
+  const registerSizes = (rawSizes: string | null | undefined) => {
+    const sizes = explicitSizes(rawSizes ?? '');
+    if (!sizes || audits.has(sizes)) return;
     try {
       const prepared = prepareSizesAudit(sizes, config.rootFontSize);
       audits.set(sizes, prepared);
@@ -279,6 +408,27 @@ export const scanImageLayout = async (
       for (const query of prepared.queries) queries.add(query);
     } catch (error) {
       audits.set(sizes, error instanceof Error ? error : new Error(String(error)));
+    }
+  };
+
+  for (const { currentSizes, pictureSources } of rawImages) {
+    registerSizes(currentSizes);
+    for (const source of pictureSources ?? []) {
+      if (hasWidthDescriptorInSrcset(source.srcset) || source.sizes?.trim()) {
+        registerSizes(source.sizes);
+      }
+      if (source.media) {
+        queries.add(source.media);
+        try {
+          boundaries.push(
+            ...deriveViewportBoundariesFromSizes(`${source.media} 1px, 1px`, {
+              rootFontSize: config.rootFontSize,
+            }),
+          );
+        } catch {
+          // Non-condition media queries (e.g. "screen and ...") are still evaluated via matchMedia.
+        }
+      }
     }
   }
   const mediaQueries = [...queries];

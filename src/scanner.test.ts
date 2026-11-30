@@ -407,4 +407,54 @@ describe('scanSite end-to-end with Playwright', () => {
       await browser.close();
     }
   });
+
+  it('allows density-only srcsets without sizes and audits picture source sizes', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>
+          img { display: block; width: 200px; height: 100px; }
+          @media (min-width: 640px) { #art-directed { width: 400px; } }
+        </style>
+        <img id="density-img" src="${SVG_DATA_URI}" srcset="${SVG_DATA_URI} 1x, ${SVG_DATA_URI} 2x">
+        <picture>
+          <source srcset="${SVG_DATA_URI} 1x, ${SVG_DATA_URI} 2x">
+          <img id="density-picture" src="${SVG_DATA_URI}">
+        </picture>
+        <picture>
+          <source srcset="${SVG_DATA_URI} 400w" sizes="200px">
+          <img id="picture-source-sizes" src="${SVG_DATA_URI}">
+        </picture>
+        <picture>
+          <source srcset="${SVG_DATA_URI} 400w" sizes="500px">
+          <img id="picture-source-drift" src="${SVG_DATA_URI}">
+        </picture>
+        <picture>
+          <source media="(min-width: 640px)" srcset="${SVG_DATA_URI} 800w" sizes="400px">
+          <img id="art-directed" srcset="${SVG_DATA_URI} 400w" sizes="200px" src="${SVG_DATA_URI}">
+        </picture>
+        <picture>
+          <source srcset="${SVG_DATA_URI} 400w">
+          <img id="picture-missing-sizes" src="${SVG_DATA_URI}">
+        </picture>
+      `);
+      const report = await scanPage(page, {
+        minViewport: 320,
+        maxViewport: 768,
+        requireSrcset: true,
+      });
+      expect(report.images.map((img) => [img.selector, img.audit.status])).toEqual([
+        ['#density-img', 'no-sizes'],
+        ['#density-picture', 'no-sizes'],
+        ['#picture-source-sizes', 'ok'],
+        ['#picture-source-drift', 'drift'],
+        ['#art-directed', 'ok'],
+        ['#picture-missing-sizes', 'missing'],
+      ]);
+      expect(report.images[3]?.audit.maxDrift).toBe(300);
+    } finally {
+      await browser.close();
+    }
+  });
 });
