@@ -388,7 +388,7 @@ const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
     throw new Error('sizes attribute must not be empty');
   }
 
-  const { segments, unreachableEntries } = entries.reduce<{
+  const { remaining, segments, unreachableEntries } = entries.reduce<{
     readonly remaining: readonly Interval[];
     readonly segments: readonly ParsedSizeSegment[];
     readonly unreachableEntries: readonly string[];
@@ -426,7 +426,22 @@ const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
     { remaining: ALL_VIEWPORTS, segments: [], unreachableEntries: [] },
   );
 
-  return { segments, unreachableEntries };
+  // Per WHATWG HTML, unmatched viewports fall back to the default source size of 100vw.
+  const allSegments: readonly ParsedSizeSegment[] =
+    remaining.length > 0
+      ? [
+          ...segments,
+          {
+            entry: '100vw',
+            browserQuery: undefined,
+            intervals: remaining,
+            evaluate: (vw: number) => vw,
+            usesVw: true,
+          },
+        ]
+      : segments;
+
+  return { segments: allSegments, unreachableEntries };
 };
 
 const assertAllEntriesReachable = (

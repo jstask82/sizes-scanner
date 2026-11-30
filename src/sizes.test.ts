@@ -57,4 +57,17 @@ describe('sizes parser, evaluator, linter, and width derivation', () => {
       findUnreachableSizeEntries('(min-width: 1024px) and (max-width: 640px) 50vw, 100vw'),
     ).toEqual(['(min-width: 1024px) and (max-width: 640px) 50vw']);
   });
+
+  it('applies HTML default 100vw fallback when no unconditioned entry covers all viewports', () => {
+    expect(evaluateSizesAtViewport('(min-width: 800px) 500px', 799)).toBe(799);
+    expect(evaluateSizesAtViewport('(min-width: 800px) 500px', 800)).toBe(500);
+    expect(deriveMaxWidthFromSizes('(min-width: 800px) 500px')).toBe(799);
+    expect(deriveViewportBoundariesFromSizes('(min-width: 800px) 500px')).toEqual([799, 800]);
+    const widths = deriveWidthsFromSizes('(min-width: 800px) 500px');
+    expect(widths[0]).toBe(320);
+    expect(widths).toContain(500);
+    expect(widths).toContain(1000);
+    expect(widths.at(-1)).toBe(1598);
+    expect(deriveMaxWidthFromSizes('(orientation: landscape) 50vw', { maxViewport: 800 })).toBe(800);
+  });
 });
