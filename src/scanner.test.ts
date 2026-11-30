@@ -457,4 +457,20 @@ describe('scanSite end-to-end with Playwright', () => {
       await browser.close();
     }
   });
+
+  it('flags media types inside sizes attributes as invalid', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>img { display: block; width: 200px; height: 100px; }</style>
+        <img src="${SVG_DATA_URI}" srcset="${SVG_DATA_URI} 200w" sizes="screen and (min-width: 100px) 200px, 999px">
+      `);
+      const report = await scanPage(page, { minViewport: 320, maxViewport: 384 });
+      expect(report.images[0]?.audit.status).toBe('invalid');
+      expect(report.images[0]?.audit.issues[0]).toContain('Media types are not valid in sizes attributes');
+    } finally {
+      await browser.close();
+    }
+  });
 });

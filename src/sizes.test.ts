@@ -70,4 +70,16 @@ describe('sizes parser, evaluator, linter, and width derivation', () => {
     expect(widths.at(-1)).toBe(1598);
     expect(deriveMaxWidthFromSizes('(orientation: landscape) 50vw', { maxViewport: 800 })).toBe(800);
   });
+
+  it('rejects media types such as screen, all, or print in sizes attributes', () => {
+    expect(() => evaluateSizesAtViewport('screen and (min-width: 640px) 50vw, 100vw', 800)).toThrow(
+      /Media types are not valid in sizes attributes/,
+    );
+    expect(() => deriveWidthsFromSizes('all and (min-width: 640px) 50vw, 100vw')).toThrow(
+      /Media types are not valid in sizes attributes/,
+    );
+    expect(() => findUnreachableSizeEntries('not print 50vw, 100vw')).toThrow(
+      /Media types are not valid in sizes attributes/,
+    );
+  });
 });

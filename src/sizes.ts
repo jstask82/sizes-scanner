@@ -25,7 +25,6 @@ import {
   isMediaInParens,
   isMediaNot,
   isMediaQueryInvalid,
-  isMediaQueryWithoutType,
   isMediaQueryWithType,
   MediaFeatureEQ,
   MediaFeatureGT,
@@ -319,27 +318,13 @@ const evaluateMediaQuery = (query: MediaQuery, rootFontSize: number): IntervalSe
     throw new Error(`Invalid media condition in sizes attribute: "${query.toString()}"`);
   }
 
-  if (isMediaQueryWithoutType(query)) {
-    return evaluateMediaCondition(query.media, rootFontSize);
-  }
-
   if (isMediaQueryWithType(query)) {
-    const mediaType = query.getMediaType().toLowerCase();
-    const isNegated = query.getModifier().toLowerCase() === 'not';
-    const matchesScreen = mediaType === 'all' || mediaType === 'screen';
-    const base = matchesScreen
-      ? query.media
-        ? evaluateMediaCondition(query.media, rootFontSize)
-        : { intervals: ALL_VIEWPORTS, exact: true }
-      : { intervals: [], exact: true };
-
-    if (!isNegated) return base;
-    return base.exact
-      ? { intervals: subtractIntervalSets(ALL_VIEWPORTS, base.intervals), exact: true }
-      : { intervals: ALL_VIEWPORTS, exact: false };
+    throw new Error(
+      `Media types are not valid in sizes attributes ("${query.toString().trim()}"); use a media condition without "${query.getMediaType()}"`,
+    );
   }
 
-  return { intervals: ALL_VIEWPORTS, exact: false };
+  return evaluateMediaCondition(query.media, rootFontSize);
 };
 
 const parseMediaConditionBounds = (
