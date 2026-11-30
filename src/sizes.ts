@@ -88,6 +88,12 @@ type ParsedSizesResult = {
 
 const ALL_VIEWPORTS: readonly Interval[] = [[0, Infinity]];
 
+const assertPositiveOption = (value: number, name: string): void => {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${name} must be a positive finite number (received ${value})`);
+  }
+};
+
 const normalizeIntervals = (intervals: readonly Interval[]): readonly Interval[] =>
   intervals
     .filter(([lo, hi]) => lo <= hi)
@@ -469,6 +475,7 @@ const splitEntryNodes = (
 };
 
 const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
+  assertPositiveOption(rootFontSize, 'rootFontSize');
   const entries = parseCommaSeparatedListOfComponentValues(tokenize({ css: sizes }))
     .map(splitEntryNodes)
     .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
@@ -565,7 +572,12 @@ export const evaluateSizesAtViewport = (
   sizes: string,
   viewportWidth: number,
   { rootFontSize = 16 }: Pick<SizesOptions, 'rootFontSize'> = {},
-): number => evaluateParsedSizes(parseSizes(sizes, rootFontSize).segments, sizes, viewportWidth);
+): number => {
+  if (!Number.isFinite(viewportWidth) || viewportWidth < 0) {
+    throw new Error(`viewportWidth must be a non-negative finite number (received ${viewportWidth})`);
+  }
+  return evaluateParsedSizes(parseSizes(sizes, rootFontSize).segments, sizes, viewportWidth);
+};
 
 const evaluateParsedSizes = (
   segments: readonly ParsedSizeSegment[],
@@ -631,6 +643,7 @@ export const deriveMaxWidthFromSizes = (
   sizes: string,
   { rootFontSize = 16, maxViewport = 1920 }: SizesOptions = {},
 ): number => {
+  assertPositiveOption(maxViewport, 'maxViewport');
   const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize);
   assertAllEntriesReachable(sizes, unreachableEntries);
 
@@ -683,6 +696,20 @@ export const deriveWidthsFromSizes = (
     maxStepRatio = 1.6,
   }: DeriveWidthsOptions = {},
 ): number[] => {
+  assertPositiveOption(minViewport, 'minViewport');
+  assertPositiveOption(maxViewport, 'maxViewport');
+  if (minViewport > maxViewport) {
+    throw new Error(`minViewport (${minViewport}) must not exceed maxViewport (${maxViewport})`);
+  }
+  if (!Number.isFinite(minStepRatio) || minStepRatio <= 1) {
+    throw new Error(`minStepRatio must be greater than 1 (received ${minStepRatio})`);
+  }
+  if (!Number.isFinite(maxStepRatio) || maxStepRatio <= 1) {
+    throw new Error(`maxStepRatio must be greater than 1 (received ${maxStepRatio})`);
+  }
+  if (densities.length === 0 || densities.some((d) => !Number.isFinite(d) || d <= 0)) {
+    throw new Error('densities must contain at least one positive finite number');
+  }
   const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize);
   assertAllEntriesReachable(sizes, unreachableEntries);
 

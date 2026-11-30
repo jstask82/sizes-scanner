@@ -84,14 +84,17 @@ const parseUnit = (raw: string | undefined): SizeUnit => {
 
 const parseDensities = (raw: string | undefined): readonly number[] => {
   if (raw === undefined) return [1, 2];
-  const parsed = raw
-    .split(',')
-    .map((part) => Number(part.trim()))
-    .filter((value) => Number.isFinite(value) && value > 0);
-  if (parsed.length === 0) {
+  const parts = raw.split(',').map((part) => part.trim());
+  if (parts.length === 0 || parts.some((part) => part.length === 0)) {
     throw new Error(`--densities must contain positive numbers (received "${raw}")`);
   }
-  return parsed;
+  return parts.map((part) => {
+    const value = Number(part);
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new Error(`--densities must contain positive numbers (received "${raw}")`);
+    }
+    return value;
+  });
 };
 
 export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {

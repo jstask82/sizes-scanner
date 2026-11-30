@@ -177,17 +177,44 @@ export const buildInitialViewports = (
   );
 };
 
-export const resolveLayoutConfig = (options: LayoutScanOptions): Required<LayoutScanOptions> => ({
-  minViewport: options.minViewport ?? 320,
-  maxViewport: options.maxViewport ?? 1920,
-  unit: options.unit ?? 'px',
-  rootFontSize: options.rootFontSize ?? 16,
-  tolerance: options.tolerance ?? 1,
-  densities: options.densities ?? [1, 2],
-  requireAutoFallback: options.requireAutoFallback ?? false,
-  requireSrcset: options.requireSrcset ?? false,
-  extraViewports: options.extraViewports ?? [],
-});
+export const resolveLayoutConfig = (options: LayoutScanOptions): Required<LayoutScanOptions> => {
+  const minViewport = options.minViewport ?? 320;
+  const maxViewport = options.maxViewport ?? 1920;
+  const rootFontSize = options.rootFontSize ?? 16;
+  const tolerance = options.tolerance ?? 1;
+  const densities = options.densities ?? [1, 2];
+
+  if (!Number.isFinite(minViewport) || minViewport <= 0) {
+    throw new Error(`minViewport must be a positive finite number (received ${minViewport})`);
+  }
+  if (!Number.isFinite(maxViewport) || maxViewport <= 0) {
+    throw new Error(`maxViewport must be a positive finite number (received ${maxViewport})`);
+  }
+  if (minViewport > maxViewport) {
+    throw new Error(`minViewport (${minViewport}) must not exceed maxViewport (${maxViewport})`);
+  }
+  if (!Number.isFinite(rootFontSize) || rootFontSize <= 0) {
+    throw new Error(`rootFontSize must be a positive finite number (received ${rootFontSize})`);
+  }
+  if (!Number.isFinite(tolerance) || tolerance < 0) {
+    throw new Error(`tolerance must be a non-negative finite number (received ${tolerance})`);
+  }
+  if (densities.length === 0 || densities.some((d) => !Number.isFinite(d) || d <= 0)) {
+    throw new Error('densities must contain at least one positive finite number');
+  }
+
+  return {
+    minViewport,
+    maxViewport,
+    unit: options.unit ?? 'px',
+    rootFontSize,
+    tolerance,
+    densities,
+    requireAutoFallback: options.requireAutoFallback ?? false,
+    requireSrcset: options.requireSrcset ?? false,
+    extraViewports: options.extraViewports ?? [],
+  };
+};
 
 type AuditSample = WidthSample & { readonly matchingQueries: ReadonlySet<string> };
 type PreparedAudit = ReturnType<typeof prepareSizesAudit> | Error;

@@ -115,6 +115,9 @@ export const formatFormula = (
     case 'vw': {
       const vwPart = `${formatNumber(formula.vwPercent)}vw`;
       if (formula.offsetPx === 0) return vwPart;
+      if (formula.vwPercent < 0 && formula.offsetPx > 0) {
+        return `calc(${formatLength(formula.offsetPx, unit, rootFontSize)} - ${formatNumber(Math.abs(formula.vwPercent))}vw)`;
+      }
       const sign = formula.offsetPx < 0 ? '-' : '+';
       return `calc(${vwPart} ${sign} ${formatLength(Math.abs(formula.offsetPx), unit, rootFontSize)})`;
     }
@@ -208,11 +211,14 @@ const fitLinearSegment = (
     );
   }
 
+  const allowNegativeSlope = slice.length >= 3 && ols.slope < 0 && ols.slope >= -1;
   const roundedIntVw = Math.round(ols.slope * 100);
   const vwPercents = [
     ...new Set([
-      ...CLEAN_VW_PERCENTS,
+      ...(ols.slope >= 0 ? CLEAN_VW_PERCENTS : []),
+      ...(allowNegativeSlope ? CLEAN_VW_PERCENTS.map((p) => -p) : []),
       ...(roundedIntVw > 0 && roundedIntVw <= 100 ? [roundedIntVw] : []),
+      ...(allowNegativeSlope && roundedIntVw < 0 && roundedIntVw >= -100 ? [roundedIntVw] : []),
     ]),
   ];
 
@@ -220,7 +226,7 @@ const fitLinearSegment = (
     const slope = vwPercent / 100;
     const meanOffset =
       slice.reduce((sum, s) => sum + (s.width - slope * s.viewport), 0) / slice.length;
-    const isStandardPercent = CLEAN_VW_PERCENTS.includes(vwPercent);
+    const isStandardPercent = CLEAN_VW_PERCENTS.includes(Math.abs(vwPercent));
     const baseComplexity = isStandardPercent ? 1 : 1.5;
 
     const zeroFit = scoreFormula(
@@ -298,7 +304,7 @@ const fitLinearSegment = (
   );
 
   const generalFit =
-    ols.slope > 0
+    ols.slope > 0 || allowNegativeSlope
       ? (scoreFormula(
           slice,
           {
@@ -392,6 +398,12 @@ export const fitSizesFromSamples = (
   rawSamples: readonly WidthSample[],
   { unit = 'px', rootFontSize = 16, tolerance = 1 }: FitSizesOptions = {},
 ): FitSizesResult => {
+  if (!Number.isFinite(rootFontSize) || rootFontSize <= 0) {
+    throw new Error(`rootFontSize must be a positive finite number (received ${rootFontSize})`);
+  }
+  if (!Number.isFinite(tolerance) || tolerance < 0) {
+    throw new Error(`tolerance must be a non-negative finite number (received ${tolerance})`);
+  }
   const samples = rawSamples
     .filter((sample) => sample.width > 0 && Number.isFinite(sample.width))
     .toSorted((a, b) => a.viewport - b.viewport);

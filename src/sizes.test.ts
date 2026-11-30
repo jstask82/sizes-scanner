@@ -103,4 +103,14 @@ describe('sizes parser, evaluator, linter, and width derivation', () => {
     expect(() => evaluateSizesAtViewport('-50vw', 800)).toThrow(/Negative CSS length/);
     expect(evaluateSizesAtViewport('calc(50vw - 500px)', 320)).toBe(0);
   });
+
+  it('guards programmatic options against invalid step ratios, viewports, densities, and font sizes', () => {
+    expect(() => deriveWidthsFromSizes('100vw', { maxStepRatio: 1 })).toThrow(/maxStepRatio/);
+    expect(() => deriveWidthsFromSizes('100vw', { minStepRatio: 1 })).toThrow(/minStepRatio/);
+    expect(() => deriveWidthsFromSizes('100vw', { minViewport: 1200, maxViewport: 800 })).toThrow(
+      /minViewport/,
+    );
+    expect(() => deriveWidthsFromSizes('100vw', { densities: [] })).toThrow(/densities/);
+    expect(() => deriveMaxWidthFromSizes('100vw', { rootFontSize: 0 })).toThrow(/rootFontSize/);
+  });
 });

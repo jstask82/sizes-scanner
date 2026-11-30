@@ -31,15 +31,23 @@ describe('normalizePageUrl & filterSameOriginLinks', () => {
 });
 
 describe('parseSitemapXml & fetchSitemapUrls', () => {
-  it('parses urlset XML and decodes entities', () => {
+  it('parses urlset XML, supports CDATA, strips comments, and decodes entities in a single pass', () => {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
       <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+        <!-- <url><loc>https://example.com/commented-out</loc></url> -->
         <url><loc>https://example.com/</loc></url>
         <url><loc>https://example.com/events?a=1&amp;b=2</loc></url>
+        <url><loc>https://example.com/literal?x=&amp;lt;1</loc></url>
+        <url><loc><![CDATA[https://example.com/cdata?x=1&y=2]]></loc></url>
       </urlset>`;
     expect(parseSitemapXml(xml)).toEqual({
       kind: 'urlset',
-      locs: ['https://example.com/', 'https://example.com/events?a=1&b=2'],
+      locs: [
+        'https://example.com/',
+        'https://example.com/events?a=1&b=2',
+        'https://example.com/literal?x=&lt;1',
+        'https://example.com/cdata?x=1&y=2',
+      ],
     });
   });
 

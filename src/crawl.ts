@@ -38,13 +38,27 @@ export interface ParsedSitemap {
   readonly locs: readonly string[];
 }
 
+const XML_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
 const decodeXmlEntities = (value: string): string =>
-  value
-    .replaceAll('&amp;', '&')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'");
+  value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (full, entity: string) => {
+    const lower = entity.toLowerCase();
+    if (lower.startsWith('#x')) {
+      const code = Number.parseInt(lower.slice(2), 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : full;
+    }
+    if (lower.startsWith('#')) {
+      const code = Number.parseInt(lower.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : full;
+    }
+    return XML_ENTITIES[lower] ?? full;
+  });
 
 /**
  * Resolves and normalizes an HTTP(S) HTML page URL (strips hash fragments, trims trailing slashes,
@@ -94,15 +108,35 @@ export const filterSameOriginLinks = (
 
 /** Parses a `sitemap.xml` string into a {@link ParsedSitemap}. */
 export const parseSitemapXml = (xml: string): ParsedSitemap => {
-  const isIndex = /<sitemapindex\b/i.test(xml);
-  const locs = [...xml.matchAll(/<loc\s*>([^<]+)<\/loc>/gi)]
-    .map((match) => decodeXmlEntities((match[1] ?? '').trim()))
+  const withoutComments = xml.replace(/<!--[\s\S]*?-->/g, '');
+  const isIndex = /<sitemapindex\b/i.test(withoutComments);
+  const locs = [
+    ...withoutComments.matchAll(/<loc\s*>(?:\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*|([^<]*))<\/loc>/gi),
+  ]
+    .map((match) => {
+      const cdata = match[1];
+      const text = match[2];
+      return cdata !== undefined ? cdata.trim() : decodeXmlEntities((text ?? '').trim());
+    })
     .filter(Boolean);
   return { kind: isIndex ? 'sitemapindex' : 'urlset', locs };
 };
 
 /** Default maximum number of pages to scan when link crawling (`--crawl`) is enabled. */
 export const DEFAULT_CRAWL_MAX_PAGES = 20;
+
+const MAX_SITEMAP_FETCHES = 100;
+
+const resolveHttpUrl = (rawUrl: string, baseUrl?: string): string | undefined => {
+  try {
+    const parsed = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    parsed.hash = '';
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+};
 
 const collectSitemapUrls = async (
   sitemapUrl: string,
@@ -111,19 +145,27 @@ const collectSitemapUrls = async (
   visitedSitemaps: Set<string>,
   collected: Set<string>,
 ): Promise<void> => {
-  if (collected.size >= maxPages || visitedSitemaps.has(sitemapUrl)) return;
-  visitedSitemaps.add(sitemapUrl);
+  const normalizedSitemapUrl = resolveHttpUrl(sitemapUrl);
+  if (
+    !normalizedSitemapUrl ||
+    collected.size >= maxPages ||
+    visitedSitemaps.has(normalizedSitemapUrl) ||
+    visitedSitemaps.size >= MAX_SITEMAP_FETCHES
+  ) {
+    return;
+  }
+  visitedSitemaps.add(normalizedSitemapUrl);
 
-  const response = await fetchFn(sitemapUrl);
+  const response = await fetchFn(normalizedSitemapUrl);
   if (!response.ok) {
-    throw new Error(`Failed to fetch sitemap "${sitemapUrl}" (HTTP ${response.status})`);
+    throw new Error(`Failed to fetch sitemap "${normalizedSitemapUrl}" (HTTP ${response.status})`);
   }
   const parsed = parseSitemapXml(await response.text());
 
   if (parsed.kind === 'urlset') {
     for (const loc of parsed.locs) {
       if (collected.size >= maxPages) break;
-      const normalized = normalizePageUrl(loc);
+      const normalized = normalizePageUrl(loc, normalizedSitemapUrl);
       if (normalized !== undefined) {
         collected.add(normalized);
       }
@@ -131,9 +173,12 @@ const collectSitemapUrls = async (
     return;
   }
 
-  for (const childSitemapUrl of parsed.locs) {
-    if (collected.size >= maxPages) break;
-    await collectSitemapUrls(childSitemapUrl, maxPages, fetchFn, visitedSitemaps, collected);
+  for (const childSitemapLoc of parsed.locs) {
+    if (collected.size >= maxPages || visitedSitemaps.size >= MAX_SITEMAP_FETCHES) break;
+    const childUrl = resolveHttpUrl(childSitemapLoc, normalizedSitemapUrl);
+    if (childUrl) {
+      await collectSitemapUrls(childUrl, maxPages, fetchFn, visitedSitemaps, collected);
+    }
   }
 };
 

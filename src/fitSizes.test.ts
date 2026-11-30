@@ -103,4 +103,12 @@ describe('fitSizesFromSamples', () => {
     expect(quarterFit.sizes).toBe('calc(50vw + 1.25px)');
     expect(quarterFit.maxError).toBe(0);
   });
+
+  it('fits decreasing linear image widths as a single calc() segment instead of per-sample constants', () => {
+    const samples = sampleCurve([800, 850, 900, 950], (v) => 560 - 0.2 * v);
+    const fit = fitSizesFromSamples(samples, { tolerance: 1 });
+    expect(fit.sizes).toBe('calc(560px - 20vw)');
+    expect(fit.segments).toHaveLength(1);
+    expect(evaluateSizesAtViewport(fit.sizes, 850)).toBe(390);
+  });
 });

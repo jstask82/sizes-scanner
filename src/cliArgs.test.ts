@@ -91,5 +91,14 @@ describe('parseCliArgs', () => {
     expect(() => parseCliArgs(['https://example.com', '--max-pages', '1.5'])).toThrow(
       /--max-pages/,
     );
+    expect(() => parseCliArgs(['https://example.com', '--densities', '1,foo'])).toThrow(
+      /--densities/,
+    );
+    expect(() => parseCliArgs(['https://example.com', '--densities', '1,0'])).toThrow(
+      /--densities/,
+    );
+    expect(() => parseCliArgs(['https://example.com', '--densities', '1,'])).toThrow(
+      /--densities/,
+    );
   });
 });
