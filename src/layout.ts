@@ -458,6 +458,9 @@ export const scanImageLayout = async (
     const visibleSamples = allSamples.filter((sample) => sample.width > 0);
     if (visibleSamples.length === 0) return [];
 
+    const visibleMinViewport = visibleSamples[0]!.viewport;
+    const visibleMaxViewport = visibleSamples.at(-1)!.viewport;
+
     const fit = fitSizesFromSamples(visibleSamples, {
       unit: config.unit,
       rootFontSize: config.rootFontSize,
@@ -466,13 +469,13 @@ export const scanImageLayout = async (
 
     const suggestedMaxWidth = deriveMaxWidthFromSizes(fit.sizes, {
       rootFontSize: config.rootFontSize,
-      maxViewport: config.maxViewport,
+      maxViewport: visibleMaxViewport,
     });
 
     const suggestedWidths = deriveWidthsFromSizes(fit.sizes, {
       rootFontSize: config.rootFontSize,
-      minViewport: config.minViewport,
-      maxViewport: config.maxViewport,
+      minViewport: visibleMinViewport,
+      maxViewport: visibleMaxViewport,
       densities: config.densities,
     });
 

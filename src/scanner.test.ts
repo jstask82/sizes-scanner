@@ -489,6 +489,36 @@ describe('scanSite end-to-end with Playwright', () => {
     }
   });
 
+  it('bounds suggestedMaxWidth and suggestedWidths to the viewports where an image is visible', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          #mobile-only { display: block; width: calc(100vw - 32px); height: 100px; }
+          @media (min-width: 768px) { #mobile-only { display: none; } }
+          #desktop-only { display: none; width: 50vw; height: 100px; }
+          @media (min-width: 1024px) { #desktop-only { display: block; } }
+        </style>
+        <img id="mobile-only" src="${SVG_DATA_URI}">
+        <img id="desktop-only" src="${SVG_DATA_URI}">
+      `);
+      const report = await scanPage(page, { minViewport: 320, maxViewport: 1920 });
+      const mobileOnly = report.images.find((img) => img.selector === '#mobile-only');
+      expect(mobileOnly?.suggestedSizes).toBe('calc(100vw - 32px)');
+      expect(mobileOnly?.suggestedMaxWidth).toBe(735);
+      expect(Math.max(...(mobileOnly?.suggestedWidths ?? []))).toBe(1470);
+
+      const desktopOnly = report.images.find((img) => img.selector === '#desktop-only');
+      expect(desktopOnly?.suggestedSizes).toBe('50vw');
+      expect(desktopOnly?.suggestedMaxWidth).toBe(960);
+      expect(desktopOnly?.suggestedWidths[0]).toBe(512);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('deduplicates same-origin redirects and ignores crawled links redirecting cross-origin', async () => {
     const externalServer = createServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
