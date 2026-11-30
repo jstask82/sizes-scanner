@@ -1,5 +1,7 @@
 import { calc } from '@csstools/css-calc';
 import {
+  isFunctionNode,
+  isSimpleBlockNode,
   isWhiteSpaceOrCommentNode,
   parseCommaSeparatedListOfComponentValues,
   type ComponentValue,
@@ -18,6 +20,7 @@ import {
   isMediaConditionListWithAnd,
   isMediaConditionListWithOr,
   isMediaFeature,
+  isMediaFeatureBoolean,
   isMediaFeaturePlain,
   isMediaFeatureRangeNameValue,
   isMediaFeatureRangeValueName,
@@ -171,6 +174,32 @@ const resolveTokensToPx = (
   throw new Error(`Could not resolve CSS length "${sourceLabel}" to pixels (got "${solved}")`);
 };
 
+const compileSourceSizeValue = (
+  valueNode: ComponentValue,
+  rootFontSize: number,
+): { readonly usesVw: boolean; readonly evaluate: (viewportWidth: number) => number } => {
+  const sourceLabel = valueNode.toString().trim();
+  const valueTokens = valueNode.tokens();
+  const usesVw = hasVwUnit(valueTokens);
+  const isMathFunction = isFunctionNode(valueNode);
+
+  // Eagerly validate syntax and units even if this sizes branch never matches a sampled viewport.
+  const probeAtZero = resolveTokensToPx(valueTokens, 0, rootFontSize, sourceLabel);
+  const probeAtHundred = usesVw
+    ? resolveTokensToPx(valueTokens, 100, rootFontSize, sourceLabel)
+    : probeAtZero;
+
+  if (!isMathFunction && (probeAtZero < 0 || probeAtHundred < 0)) {
+    throw new Error(`Negative CSS length "${sourceLabel}" is not valid in sizes`);
+  }
+
+  return {
+    usesVw,
+    evaluate: (vw: number): number =>
+      Math.max(0, resolveTokensToPx(valueTokens, vw, rootFontSize, sourceLabel)),
+  };
+};
+
 const comparisonToIntervals = (op: MediaFeatureComparison, px: number): readonly Interval[] => {
   switch (op) {
     case MediaFeatureGT.GT_OR_EQ:
@@ -186,6 +215,60 @@ const comparisonToIntervals = (op: MediaFeatureComparison, px: number): readonly
   }
 };
 
+const RANGE_MEDIA_FEATURES = new Set([
+  'width',
+  'height',
+  'aspect-ratio',
+  'resolution',
+  'color',
+  'color-index',
+  'monochrome',
+  'device-width',
+  'device-height',
+  'device-aspect-ratio',
+  'horizontal-viewport-segments',
+  'vertical-viewport-segments',
+  '-webkit-device-pixel-ratio',
+]);
+
+const DISCRETE_MEDIA_FEATURES = new Set([
+  'orientation',
+  'scan',
+  'grid',
+  'update',
+  'overflow-block',
+  'overflow-inline',
+  'color-gamut',
+  'display-mode',
+  'dynamic-range',
+  'video-dynamic-range',
+  'pointer',
+  'hover',
+  'any-pointer',
+  'any-hover',
+  'prefers-reduced-motion',
+  'prefers-reduced-transparency',
+  'prefers-contrast',
+  'forced-colors',
+  'prefers-color-scheme',
+  'prefers-reduced-data',
+  'scripting',
+  'inverted-colors',
+  'nav-controls',
+  'environment-blending',
+]);
+
+const isKnownPlainMediaFeature = (name: string): boolean => {
+  if (RANGE_MEDIA_FEATURES.has(name) || DISCRETE_MEDIA_FEATURES.has(name)) return true;
+  if (name.startsWith('min-') || name.startsWith('max-')) {
+    return RANGE_MEDIA_FEATURES.has(name.slice(4));
+  }
+  if (name.startsWith('-webkit-min-') || name.startsWith('-webkit-max-')) {
+    return RANGE_MEDIA_FEATURES.has(`-webkit-${name.slice(12)}`);
+  }
+  return false;
+};
+
 const evaluateMediaFeature = (
   mediaFeature: MediaFeature,
   rootFontSize: number,
@@ -193,7 +276,20 @@ const evaluateMediaFeature = (
   const { feature } = mediaFeature;
   const featureName = feature.getName().toLowerCase();
 
+  if (isMediaFeatureBoolean(feature)) {
+    if (!RANGE_MEDIA_FEATURES.has(featureName) && !DISCRETE_MEDIA_FEATURES.has(featureName)) {
+      throw new Error(`Invalid or unknown media feature in sizes attribute: "(${feature.toString()})"`);
+    }
+    if (featureName === 'width') {
+      return { intervals: [[1, Infinity]], exact: true };
+    }
+    return { intervals: ALL_VIEWPORTS, exact: false };
+  }
+
   if (isMediaFeaturePlain(feature)) {
+    if (!isKnownPlainMediaFeature(featureName)) {
+      throw new Error(`Invalid or unknown media feature in sizes attribute: "(${feature.toString()})"`);
+    }
     const px =
       featureName === 'min-width' || featureName === 'max-width' || featureName === 'width'
         ? resolveTokensToPx(feature.value.tokens(), 0, rootFontSize, feature.toString())
@@ -206,6 +302,10 @@ const evaluateMediaFeature = (
           ? MediaFeatureLT.LT_OR_EQ
           : MediaFeatureEQ.EQ;
     return { intervals: comparisonToIntervals(op, px), exact: true };
+  }
+
+  if (!RANGE_MEDIA_FEATURES.has(featureName)) {
+    throw new Error(`Invalid or unknown media feature in sizes attribute: "(${feature.toString()})"`);
   }
 
   if (featureName !== 'width') {
@@ -264,7 +364,7 @@ const evaluateMediaInParens = (
 ): IntervalSetResult => {
   if (isMediaFeature(node.media)) return evaluateMediaFeature(node.media, rootFontSize);
   if (isMediaCondition(node.media)) return evaluateMediaCondition(node.media, rootFontSize);
-  return { intervals: ALL_VIEWPORTS, exact: false };
+  throw new Error(`Invalid or unsupported media condition in sizes attribute: "${node.toString()}"`);
 };
 
 const evaluateMediaCondition = (
@@ -352,13 +452,17 @@ const splitEntryNodes = (
   if (valueIndex === -1) return undefined;
   const valueNode = entry[valueIndex];
   if (!valueNode) return undefined;
+  const entryText = entry
+    .map((node) => node.toString())
+    .join('')
+    .trim();
+  if (isSimpleBlockNode(valueNode)) {
+    throw new Error(`Missing length value in sizes entry "${entryText}"`);
+  }
   const mediaNodes = entry.slice(0, valueIndex);
   const hasMediaCondition = mediaNodes.some((node) => !isWhiteSpaceOrCommentNode(node));
   return {
-    entry: entry
-      .map((node) => node.toString())
-      .join('')
-      .trim(),
+    entry: entryText,
     mediaTokens: hasMediaCondition ? mediaNodes.flatMap((node) => node.tokens()) : [],
     valueNode,
   };
@@ -380,12 +484,8 @@ const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
   }>(
     (state, { entry, mediaTokens, valueNode }) => {
       const { intervals, exact } = parseMediaConditionBounds(mediaTokens, rootFontSize);
+      const { usesVw, evaluate } = compileSourceSizeValue(valueNode, rootFontSize);
       const matched = intersectIntervalSets(state.remaining, intervals);
-      const valueTokens = valueNode.tokens();
-      const usesVw = hasVwUnit(valueTokens);
-      const sourceLabel = valueNode.toString();
-      const evaluate = (vw: number): number =>
-        resolveTokensToPx(valueTokens, vw, rootFontSize, sourceLabel);
 
       if (matched.length === 0) {
         return {

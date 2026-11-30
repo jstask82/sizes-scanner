@@ -33,7 +33,7 @@ function explainAudit({ audit, currentSizes, loading }: ScannedImage): string {
     return 'The browser determines the slot width for this lazy-loaded image. The suggestion provides an explicit alternative.';
   if (audit.status === 'drift' && audit.worstDrift) {
     const { viewport, renderedWidth, predictedWidth } = audit.worstDrift;
-    if (loading?.toLowerCase() === 'lazy' && /^auto,/i.test(currentSizes?.trim() ?? '')) {
+    if (loading?.toLowerCase() === 'lazy' && /^auto\s*,/i.test(currentSizes?.trim() ?? '')) {
       return `At a viewport width of ${viewport} px, the image is ${formatWidth(renderedWidth)} px wide, but the fallback specifies ${formatWidth(predictedWidth)} px. Browsers that use auto use the rendered width instead.`;
     }
     return `At a viewport width of ${viewport} px, the image is ${formatWidth(renderedWidth)} px wide. Your sizes attribute specifies ${formatWidth(predictedWidth)} px.`;

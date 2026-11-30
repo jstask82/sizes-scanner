@@ -192,7 +192,9 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
 type AuditSample = WidthSample & { readonly matchingQueries: ReadonlySet<string> };
 type PreparedAudit = ReturnType<typeof prepareSizesAudit> | Error;
 
-const explicitSizes = (sizes: string) => sizes.trim().replace(/^auto(?:,|$)/i, '').trim();
+const AUTO_SIZES_PREFIX = /^auto\s*(?:,|$)/i;
+const hasAutoSizesPrefix = (sizes: string) => AUTO_SIZES_PREFIX.test(sizes.trim());
+const explicitSizes = (sizes: string) => sizes.trim().replace(AUTO_SIZES_PREFIX, '').trim();
 
 type SingleSizesCheck =
   | { readonly kind: 'auto' }
@@ -210,8 +212,7 @@ const checkSizesAttribute = (
   requireAutoFallback: boolean,
   audits: ReadonlyMap<string, PreparedAudit>,
 ): SingleSizesCheck => {
-  const normalizedSizes = rawSizes.trim().toLowerCase();
-  const usesAuto = normalizedSizes === 'auto' || normalizedSizes.startsWith('auto,');
+  const usesAuto = hasAutoSizesPrefix(rawSizes);
   if (usesAuto && !isLazy) {
     return { kind: 'invalid', issue: 'sizes="auto" requires loading="lazy"' };
   }
@@ -495,7 +496,7 @@ export const scanImageLayout = async (
           ? ['No srcset found on image or picture sources']
           : [],
         currentSizes: rawImage.currentSizes,
-        suggestedSizes: rawImage.loading?.toLowerCase() === 'lazy' && /^auto(?:,|$)/i.test(rawImage.currentSizes?.trim() ?? '')
+        suggestedSizes: rawImage.loading?.toLowerCase() === 'lazy' && hasAutoSizesPrefix(rawImage.currentSizes ?? '')
           ? `auto, ${fit.sizes}`
           : fit.sizes,
         suggestedMaxWidth,

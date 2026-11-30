@@ -82,4 +82,25 @@ describe('sizes parser, evaluator, linter, and width derivation', () => {
       /Media types are not valid in sizes attributes/,
     );
   });
+
+  it('validates unknown conditions, missing lengths, unreached branches, and negative lengths/calc()', () => {
+    expect(() => evaluateSizesAtViewport('(nonsense) 50vw, 100vw', 800)).toThrow(
+      /Invalid or unknown media feature/,
+    );
+    expect(() => findUnreachableSizeEntries('(min-widht: 800px) 50vw, 100vw')).toThrow(
+      /Invalid or unknown media feature/,
+    );
+    expect(() => findUnreachableSizeEntries('(width > ) 50vw, 100vw')).toThrow(
+      /Invalid or unsupported media condition/,
+    );
+    expect(() => findUnreachableSizeEntries('(min-width: 800px), 100vw')).toThrow(
+      /Missing length value/,
+    );
+    expect(() => evaluateSizesAtViewport('(min-width: 2500px) 50%, 200px', 320)).toThrow(
+      /Could not resolve CSS length/,
+    );
+    expect(() => evaluateSizesAtViewport('-100px', 800)).toThrow(/Negative CSS length/);
+    expect(() => evaluateSizesAtViewport('-50vw', 800)).toThrow(/Negative CSS length/);
+    expect(evaluateSizesAtViewport('calc(50vw - 500px)', 320)).toBe(0);
+  });
 });

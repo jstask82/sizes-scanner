@@ -353,20 +353,22 @@ describe('scanSite end-to-end with Playwright', () => {
         <style>img { display: block; width: 200px; height: 100px; }</style>
         <img id="missing" loading="lazy" sizes="auto">
         <img id="correct" loading="lazy" sizes="AUTO, 200px">
+        <img id="spaced" loading="lazy" sizes="auto , 200px">
         <img id="drift" loading="lazy" sizes="auto, 100vw">
         <img id="invalid" loading="lazy" sizes="auto, nonsense">
         <img id="unreachable" loading="lazy" sizes="auto, (min-width: 320px) 200px, (min-width: 350px) 200px, 200px">
       `);
       const options = { minViewport: 320, maxViewport: 384 };
       const skipped = await scanPage(page, options);
-      expect(skipped.images.map(({ audit }) => audit.status)).toEqual(['auto', 'ok', 'drift', 'invalid', 'unreachable']);
+      expect(skipped.images.map(({ audit }) => audit.status)).toEqual(['auto', 'ok', 'ok', 'drift', 'invalid', 'unreachable']);
       expect(skipped.images[2]?.suggestedSizes).toBe('auto, 200px');
+      expect(skipped.images[3]?.suggestedSizes).toBe('auto, 200px');
       const report = await scanPage(page, { ...options, requireAutoFallback: true });
-      expect(report.images.map(({ audit }) => audit.status)).toEqual(['missing', 'ok', 'drift', 'invalid', 'unreachable']);
+      expect(report.images.map(({ audit }) => audit.status)).toEqual(['missing', 'ok', 'ok', 'drift', 'invalid', 'unreachable']);
       expect(report.images[0]?.audit.issues).toContain('Missing explicit sizes fallback after auto');
       expect(report.images[0]?.suggestedSizes).toBe('auto, 200px');
-      expect(report.images[2]?.audit.maxDrift).toBe(184);
-      expect(report.images[3]?.audit.issues[0]).toContain('Invalid sizes fallback');
+      expect(report.images[3]?.audit.maxDrift).toBe(184);
+      expect(report.images[4]?.audit.issues[0]).toContain('Invalid sizes fallback');
       const matcher = await sizesMatchers.toHaveAccurateImageSizes(page, { ...options, requireAutoFallback: true, selector: '#missing' });
       expect(matcher.pass).toBe(false);
       expect(matcher.message()).toContain('sizes="auto, 200px"');
@@ -469,6 +471,19 @@ describe('scanSite end-to-end with Playwright', () => {
       const report = await scanPage(page, { minViewport: 320, maxViewport: 384 });
       expect(report.images[0]?.audit.status).toBe('invalid');
       expect(report.images[0]?.audit.issues[0]).toContain('Media types are not valid in sizes attributes');
+
+      await page.setContent(`
+        <style>img { display: block; width: 200px; height: 100px; }</style>
+        <img id="general-enclosed" src="${SVG_DATA_URI}" sizes="(nonsense) 999px, 200px">
+        <img id="unreached-pct" src="${SVG_DATA_URI}" sizes="(min-width: 2500px) 50%, 200px">
+        <img id="negative-len" src="${SVG_DATA_URI}" sizes="-100px, 200px">
+      `);
+      const invalidReport = await scanPage(page, { minViewport: 320, maxViewport: 384 });
+      expect(invalidReport.images.map((img) => img.audit.status)).toEqual([
+        'invalid',
+        'invalid',
+        'invalid',
+      ]);
     } finally {
       await browser.close();
     }
