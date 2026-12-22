@@ -776,9 +776,9 @@ export const deriveWidthsFromSizes = (
     intersectIntervalSets(intervals, viewportBounds).flatMap(([lo, hi]) => {
       const values = extrema(lo, hi);
       return densities.flatMap((density) => {
-        const min = Math.ceil(Math.min(...values) * density);
+        const min = Math.max(1, Math.ceil(Math.min(...values) * density));
         const max = Math.ceil(Math.max(...values) * density);
-        return min > 0 && max > 0 ? [{ min, max }] : [];
+        return max > 0 ? [{ min, max }] : [];
       });
     }),
   );

@@ -57,6 +57,16 @@ describe('sizes parser, evaluator, linter, and width derivation', () => {
     for (let i = 1; i < widths.length; i++) expect(widths[i]! / widths[i - 1]!).toBeLessThanOrEqual(1.6);
   });
 
+  it('derives positive widths when the range starts at zero', () => {
+    const sizes = 'calc(100vw - 320px)';
+    const widths = deriveWidthsFromSizes(sizes, { minViewport: 320, maxViewport: 400, densities: [1, 2] });
+    expect(widths.every((width) => width > 0)).toBe(true);
+    expect(widths.at(-1)).toBe(160);
+    expect(() => deriveWidthsFromSizes('0px')).toThrow(/Could not derive responsive widths/);
+    const mixed = deriveWidthsFromSizes('(min-width: 700px) 100px, calc(100vw - 320px)');
+    expect(mixed.at(-1)).toBe(758);
+  });
+
   it('detects unreachable entries caused by shadowing or unsatisfiable conditions', () => {
     expect(findUnreachableSizeEntries(HERO_SIZES)).toEqual([]);
     expect(
