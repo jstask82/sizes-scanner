@@ -326,7 +326,16 @@ const measureWidthsAtViewport = async (
             currentSizes: node.getAttribute('sizes'),
           });
         }
-        return [path, node.getBoundingClientRect().width] as const;
+        const bounds = node.getBoundingClientRect();
+        if (bounds.width === 0) return [path, 0] as const;
+        const style = window.getComputedStyle(node);
+        const width = Number.parseFloat(style.width);
+        if (!Number.isFinite(width)) return [path, bounds.width] as const;
+        const edges = style.boxSizing === 'border-box'
+          ? Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight) +
+            Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.borderRightWidth)
+          : 0;
+        return [path, Math.max(0, width - edges)] as const;
       });
 
       return {

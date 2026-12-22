@@ -599,6 +599,31 @@ describe('scanSite end-to-end with Playwright', () => {
     }
   });
 
+  it('compares sizes to the image content box without padding or border', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>
+          img { display: block; height: 100px; padding: 16px; border: 4px solid; }
+          #content { width: 200px; box-sizing: content-box; }
+          #border { width: 240px; box-sizing: border-box; }
+          #hidden { display: none; width: 200px; }
+        </style>
+        <img id="content" sizes="200px" srcset="${SVG_DATA_URI} 800w">
+        <img id="border" sizes="200px" srcset="${SVG_DATA_URI} 800w">
+        <img id="hidden" sizes="200px" srcset="${SVG_DATA_URI} 800w">
+      `);
+      const report = await scanPage(page, { minViewport: 320, maxViewport: 384 });
+      expect(report.images.map(({ selector, audit, suggestedSizes }) =>
+        [selector, audit.status, suggestedSizes])).toEqual([
+        ['#content', 'ok', '200px'], ['#border', 'ok', '200px'],
+      ]);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('discovers JS-mounted responsive images, escapes special IDs, and suppresses scrollbars under strict CSP', async () => {
     const browser = await chromium.launch({ headless: true });
     try {

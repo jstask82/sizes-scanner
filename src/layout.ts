@@ -51,7 +51,7 @@ export type ImageAuditStatus =
 export interface DriftSample {
   /** Viewport width in CSS pixels where the drift occurred. */
   readonly viewport: number;
-  /** Measured `getBoundingClientRect().width` in CSS pixels. */
+  /** Measured content-box width in CSS pixels. */
   readonly renderedWidth: number;
   /** Predicted width evaluated from the image's `sizes` attribute in CSS pixels. */
   readonly predictedWidth: number;
