@@ -247,7 +247,15 @@ const inspectPageDom = async (
     });
 
     const links = Array.from(document.querySelectorAll('a[href]'))
-      .map((a) => a.getAttribute('href') ?? '')
+      .map((a) => {
+        const href = a.getAttribute('href');
+        if (!href) return '';
+        try {
+          return new URL(href, document.baseURI).href;
+        } catch {
+          return '';
+        }
+      })
       .filter(Boolean);
 
     return { rawImages, links };

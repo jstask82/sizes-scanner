@@ -7,8 +7,8 @@ import {
 } from './crawl.js';
 
 describe('normalizePageUrl & filterSameOriginLinks', () => {
-  it('normalizes trailing slashes, removes hashes, and rejects non-HTML asset URLs', () => {
-    expect(normalizePageUrl('https://example.com/djs/#top')).toBe('https://example.com/djs');
+  it('preserves trailing slashes, removes hashes, and rejects non-HTML asset URLs', () => {
+    expect(normalizePageUrl('https://example.com/djs/#top')).toBe('https://example.com/djs/');
     expect(normalizePageUrl('https://example.com/')).toBe('https://example.com/');
     expect(normalizePageUrl('https://example.com/photo.avif')).toBeUndefined();
     expect(normalizePageUrl('mailto:test@example.com')).toBeUndefined();
@@ -19,7 +19,7 @@ describe('normalizePageUrl & filterSameOriginLinks', () => {
       ['/djs/', '/djs#team', '/logo.svg', 'https://other.org/page', '/links'],
       'https://example.com/',
     );
-    expect(links).toEqual(['https://example.com/djs', 'https://example.com/links']);
+    expect(links).toEqual(['https://example.com/djs/', 'https://example.com/djs', 'https://example.com/links']);
 
     const afterExternalRedirect = filterSameOriginLinks(
       ['/repo', 'https://example.com/about'],

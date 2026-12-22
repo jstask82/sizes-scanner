@@ -61,7 +61,7 @@ const decodeXmlEntities = (value: string): string =>
   });
 
 /**
- * Resolves and normalizes an HTTP(S) HTML page URL (strips hash fragments, trims trailing slashes,
+ * Resolves and normalizes an HTTP(S) HTML page URL (strips hash fragments,
  * and rejects non-HTML asset extensions such as images, fonts, feeds, or scripts).
  */
 export const normalizePageUrl = (rawUrl: string, baseUrl?: string): string | undefined => {
@@ -77,9 +77,6 @@ export const normalizePageUrl = (rawUrl: string, baseUrl?: string): string | und
       if (NON_HTML_EXTENSIONS.has(ext)) return undefined;
     }
 
-    if (parsed.pathname.length > 1 && parsed.pathname.endsWith('/')) {
-      parsed.pathname = parsed.pathname.slice(0, -1);
-    }
     return parsed.href;
   } catch {
     return undefined;

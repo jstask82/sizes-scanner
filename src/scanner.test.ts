@@ -85,6 +85,16 @@ const startFixtureServer = async (): Promise<{ readonly server: Server; readonly
         res.end('Page unavailable');
         return;
       }
+      if (req.url === '/base-page') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<base href="/catalog/"><a href="item/">Item</a>');
+        return;
+      }
+      if (req.url === '/catalog/item/') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<img width="100" height="100">');
+        return;
+      }
       if (req.url === '/sitemap-22.xml') {
         const entries = Array.from(
           { length: 22 },
@@ -130,6 +140,16 @@ describe('scanSite end-to-end with Playwright', () => {
         `Failed to load page "${state.baseUrl}/${path}" (HTTP ${status})`,
       );
     }
+  });
+
+  it('crawls base-relative links and preserves trailing slashes', async () => {
+    const report = await scanSite({
+      urls: [`${state.baseUrl}/base-page`], crawl: true, minViewport: 320, maxViewport: 384,
+    });
+    expect(report.pages.map(({ url }) => url)).toEqual([
+      `${state.baseUrl}/base-page`, `${state.baseUrl}/catalog/item/`,
+    ]);
+    expect(report.pages[1]?.images).toHaveLength(1);
   });
 
   afterAll(async () => {
