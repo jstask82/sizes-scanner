@@ -80,6 +80,11 @@ const startFixtureServer = async (): Promise<{ readonly server: Server; readonly
     const server = createServer((req, res) => {
       const address = server.address() as AddressInfo;
       const origin = `http://127.0.0.1:${address.port}`;
+      if (req.url === '/missing' || req.url === '/server-error') {
+        res.writeHead(req.url === '/missing' ? 404 : 500);
+        res.end('Page unavailable');
+        return;
+      }
       if (req.url === '/sitemap-22.xml') {
         const entries = Array.from(
           { length: 22 },
@@ -117,6 +122,14 @@ describe('scanSite end-to-end with Playwright', () => {
     const started = await startFixtureServer();
     state.server = started.server;
     state.baseUrl = started.baseUrl;
+  });
+
+  it('fails when a page responds with an HTTP error', async () => {
+    for (const [path, status] of [['missing', 404], ['server-error', 500]] as const) {
+      await expect(scanSite({ urls: [`${state.baseUrl}/${path}`] })).rejects.toThrow(
+        `Failed to load page "${state.baseUrl}/${path}" (HTTP ${status})`,
+      );
+    }
   });
 
   afterAll(async () => {
@@ -570,7 +583,7 @@ describe('scanSite end-to-end with Playwright', () => {
 
   it('deduplicates same-origin redirects and ignores crawled links redirecting cross-origin', async () => {
     const externalServer = createServer((_req, res) => {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
       res.end('<html><body><a href="/escaped">Escaped</a><img src="" style="display:block;width:100px;height:50px"></body></html>');
     });
     await new Promise<void>((resolve) => externalServer.listen(0, '127.0.0.1', () => resolve()));

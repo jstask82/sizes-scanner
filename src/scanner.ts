@@ -365,13 +365,16 @@ const scanUrlInBrowser = async (
   });
   try {
     const page = await context.newPage();
-    await page.goto(url, { waitUntil: 'load' });
-    await page.waitForLoadState('networkidle', { timeout: NETWORK_IDLE_SETTLE_MS }).catch(() => {});
+    const response = await page.goto(url, { waitUntil: 'load' });
     const finalUrl = page.url();
     const finalOrigin = new URL(finalUrl).origin;
     if (enforceOrigin && !allowedOrigins.has(finalOrigin)) {
       return undefined;
     }
+    if (response && !response.ok()) {
+      throw new Error(`Failed to load page "${finalUrl}" (HTTP ${response.status()})`);
+    }
+    await page.waitForLoadState('networkidle', { timeout: NETWORK_IDLE_SETTLE_MS }).catch(() => {});
     const finalNormalized = normalizePageUrl(finalUrl);
     if (finalNormalized && finalNormalized !== url && visited.has(finalNormalized)) {
       return undefined;
