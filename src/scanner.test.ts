@@ -624,6 +624,23 @@ describe('scanSite end-to-end with Playwright', () => {
     }
   });
 
+  it('derives the maximum from the visible range for a decreasing width', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>img { display:block; width:calc(560px - 20vw); height:100px; }</style>
+        <img src="${SVG_DATA_URI}" sizes="calc(560px - 20vw)" srcset="${SVG_DATA_URI} 800w">
+      `);
+      const report = await scanPage(page, { minViewport: 800, maxViewport: 992 });
+      expect(report.images[0]?.suggestedSizes).toBe('calc(560px - 20vw)');
+      expect(report.images[0]?.suggestedMaxWidth).toBe(400);
+      expect(Math.max(...(report.images[0]?.suggestedWidths ?? []))).toBe(800);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('discovers JS-mounted responsive images, escapes special IDs, and suppresses scrollbars under strict CSP', async () => {
     const browser = await chromium.launch({ headless: true });
     try {

@@ -5,7 +5,6 @@ import {
   type WidthSample,
 } from './fitSizes.js';
 import {
-  deriveMaxWidthFromSizes,
   deriveViewportBoundariesFromSizes,
   deriveWidthsFromSizes,
   prepareSizesAudit,
@@ -588,10 +587,12 @@ export const scanImageLayout = async (
       tolerance: Math.min(config.tolerance, 1),
     });
 
-    const suggestedMaxWidth = deriveMaxWidthFromSizes(fit.sizes, {
+    const suggestedMaxWidth = Math.max(...deriveWidthsFromSizes(fit.sizes, {
       rootFontSize: config.rootFontSize,
+      minViewport: visibleMinViewport,
       maxViewport: visibleMaxViewport,
-    });
+      densities: [1],
+    }));
 
     const suggestedWidths = deriveWidthsFromSizes(fit.sizes, {
       rootFontSize: config.rootFontSize,
