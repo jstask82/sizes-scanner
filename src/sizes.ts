@@ -206,24 +206,40 @@ const expandSizeBranches = (nodes: readonly ComponentValue[]): string[] => {
   return expressions;
 };
 
+const hasOtherViewportMath = (nodes: readonly ComponentValue[]): boolean => nodes.some((node) => {
+  if (isFunctionNode(node)) {
+    const name = node.getName().toLowerCase();
+    return (!['calc', 'min', 'max', 'clamp'].includes(name) && hasVwUnit(node.tokens())) ||
+      hasOtherViewportMath(node.value);
+  }
+  return isSimpleBlockNode(node) && hasOtherViewportMath(node.value);
+});
+
 const sizeExtrema = (
   valueNode: ComponentValue,
   rootFontSize: number,
   evaluate: (viewport: number) => number,
 ): ((lo: number, hi: number) => readonly number[]) => {
-  const branches = expandSizeBranches([valueNode]).map((expression) => {
-    const tokens = tokenize({ css: expression });
-    const valueAt = (viewport: number) => resolveTokensToPx(tokens, viewport, rootFontSize, expression);
-    const intercept = valueAt(0);
-    const slope = (valueAt(1000) - intercept) / 1000;
-    const linear = [250, 2000].every((viewport) =>
-      Math.abs(valueAt(viewport) - (intercept + slope * viewport)) < 1e-7,
-    );
-    return { intercept, slope, linear };
-  });
+  let branches: { intercept: number; slope: number; linear: boolean }[] | undefined;
 
   return (lo, hi) => {
-    const points = [lo, hi];
+    branches ??= expandSizeBranches([valueNode]).map((expression) => {
+      const tokens = tokenize({ css: expression });
+      const valueAt = (viewport: number) => resolveTokensToPx(tokens, viewport, rootFontSize, expression);
+      const intercept = valueAt(0);
+      const slope = (valueAt(1000) - intercept) / 1000;
+      const linear = !hasOtherViewportMath(parseCommaSeparatedListOfComponentValues(tokens).flat()) && [250, 2000].every((viewport) =>
+        Math.abs(valueAt(viewport) - (intercept + slope * viewport)) < 1e-7,
+      );
+      return { intercept, slope, linear };
+    });
+    let min = Math.min(evaluate(lo), evaluate(hi));
+    let max = Math.max(evaluate(lo), evaluate(hi));
+    const consider = (viewport: number): void => {
+      const width = evaluate(viewport);
+      min = Math.min(min, width);
+      max = Math.max(max, width);
+    };
     if (branches.every((branch) => branch.linear)) {
       const lines = [...branches, { intercept: 0, slope: 0, linear: true }];
       for (let i = 0; i < lines.length; i++) {
@@ -232,14 +248,14 @@ const sizeExtrema = (
           const second = lines[j]!;
           if (first.slope === second.slope) continue;
           const intersection = (second.intercept - first.intercept) / (first.slope - second.slope);
-          if (intersection > lo && intersection < hi) points.push(intersection);
+          if (intersection > lo && intersection < hi) consider(intersection);
         }
       }
     } else {
       // Other math functions need viewport sampling because their extrema need not be linear.
-      for (let viewport = Math.ceil(lo); viewport < hi; viewport++) points.push(viewport);
+      for (let viewport = Math.ceil(lo); viewport < hi; viewport++) consider(viewport);
     }
-    return points.map(evaluate);
+    return [min, max];
   };
 };
 
@@ -280,6 +296,63 @@ const comparisonToIntervals = (op: MediaFeatureComparison, px: number): readonly
     case MediaFeatureEQ.EQ:
       return normalizeIntervals([[Math.ceil(px), Math.floor(px)]]);
   }
+};
+
+const comparisonToRelativeIntervals = (
+  op: MediaFeatureComparison,
+  tokens: readonly CSSToken[],
+  rootFontSize: number,
+  label: string,
+): readonly Interval[] => {
+  if (!hasVwUnit(tokens)) {
+    return comparisonToIntervals(op, resolveTokensToPx(tokens, 0, rootFontSize, label));
+  }
+
+  const nodes = parseCommaSeparatedListOfComponentValues([...tokens]).flat();
+  if (hasOtherViewportMath(nodes)) {
+    throw new Error(`Non-linear viewport-dependent media condition is not supported: "${label}"`);
+  }
+  const lines = expandSizeBranches(nodes).map((branch) => {
+    const branchTokens = tokenize({ css: branch });
+    const at = (viewport: number) => resolveTokensToPx(branchTokens, viewport, rootFontSize, branch);
+    const intercept = at(0);
+    const slope = (at(1000) - intercept) / 1000;
+    if ([250, 2000].some((viewport) => Math.abs(at(viewport) - (intercept + slope * viewport)) > 1e-7)) {
+      throw new Error(`Non-linear viewport-dependent media condition is not supported: "${label}"`);
+    }
+    return { intercept, slope };
+  });
+  lines.push({ intercept: 0, slope: 1 });
+
+  const points = new Set([0]);
+  for (let i = 0; i < lines.length; i++) {
+    for (let j = i + 1; j < lines.length; j++) {
+      const left = lines[i]!;
+      const right = lines[j]!;
+      if (left.slope === right.slope) continue;
+      const intersection = (right.intercept - left.intercept) / (left.slope - right.slope);
+      if (!Number.isFinite(intersection) || intersection < 0) continue;
+      points.add(Math.max(0, Math.floor(intersection)));
+      points.add(Math.max(0, Math.floor(intersection) + 1));
+    }
+  }
+
+  const boundaries = [...points].sort((a, b) => a - b);
+  const matches = (viewport: number): boolean => {
+    const width = resolveTokensToPx(tokens, viewport, rootFontSize, label);
+    switch (op) {
+      case MediaFeatureGT.GT_OR_EQ: return viewport >= width;
+      case MediaFeatureGT.GT: return viewport > width;
+      case MediaFeatureLT.LT_OR_EQ: return viewport <= width;
+      case MediaFeatureLT.LT: return viewport < width;
+      case MediaFeatureEQ.EQ: return viewport === width;
+    }
+  };
+  return normalizeIntervals(boundaries.flatMap((lo, index): readonly Interval[] => {
+    const next = boundaries[index + 1];
+    const hi = next === undefined ? Infinity : next - 1;
+    return matches(lo) ? [[lo, hi]] : [];
+  }));
 };
 
 const RANGE_MEDIA_FEATURES = new Set([
@@ -357,18 +430,16 @@ const evaluateMediaFeature = (
     if (!isKnownPlainMediaFeature(featureName)) {
       throw new Error(`Invalid or unknown media feature in sizes attribute: "(${feature.toString()})"`);
     }
-    const px =
-      featureName === 'min-width' || featureName === 'max-width' || featureName === 'width'
-        ? resolveTokensToPx(feature.value.tokens(), 0, rootFontSize, feature.toString())
-        : undefined;
-    if (px === undefined) return { intervals: ALL_VIEWPORTS, exact: false };
+    if (featureName !== 'min-width' && featureName !== 'max-width' && featureName !== 'width') {
+      return { intervals: ALL_VIEWPORTS, exact: false };
+    }
     const op =
       featureName === 'min-width'
         ? MediaFeatureGT.GT_OR_EQ
         : featureName === 'max-width'
           ? MediaFeatureLT.LT_OR_EQ
           : MediaFeatureEQ.EQ;
-    return { intervals: comparisonToIntervals(op, px), exact: true };
+    return { intervals: comparisonToRelativeIntervals(op, feature.value.tokens(), rootFontSize, feature.toString()), exact: true };
   }
 
   if (!RANGE_MEDIA_FEATURES.has(featureName)) {
@@ -382,16 +453,14 @@ const evaluateMediaFeature = (
   if (isMediaFeatureRangeNameValue(feature)) {
     const op = feature.operatorKind();
     if (!op) throw new Error(`Invalid media feature comparison: "${feature.toString()}"`);
-    const px = resolveTokensToPx(feature.value.tokens(), 0, rootFontSize, feature.toString());
-    return { intervals: comparisonToIntervals(op, px), exact: true };
+    return { intervals: comparisonToRelativeIntervals(op, feature.value.tokens(), rootFontSize, feature.toString()), exact: true };
   }
 
   if (isMediaFeatureRangeValueName(feature)) {
     const rawOp = feature.operatorKind();
     const op = rawOp ? invertComparison(rawOp) : false;
     if (!op) throw new Error(`Invalid media feature comparison: "${feature.toString()}"`);
-    const px = resolveTokensToPx(feature.value.tokens(), 0, rootFontSize, feature.toString());
-    return { intervals: comparisonToIntervals(op, px), exact: true };
+    return { intervals: comparisonToRelativeIntervals(op, feature.value.tokens(), rootFontSize, feature.toString()), exact: true };
   }
 
   if (isMediaFeatureRangeValueNameValue(feature)) {
@@ -401,22 +470,10 @@ const evaluateMediaFeature = (
     if (!leftOp || !rightOp) {
       throw new Error(`Invalid media feature range: "${feature.toString()}"`);
     }
-    const leftPx = resolveTokensToPx(
-      feature.valueOne.tokens(),
-      0,
-      rootFontSize,
-      feature.toString(),
-    );
-    const rightPx = resolveTokensToPx(
-      feature.valueTwo.tokens(),
-      0,
-      rootFontSize,
-      feature.toString(),
-    );
     return {
       intervals: intersectIntervalSets(
-        comparisonToIntervals(leftOp, leftPx),
-        comparisonToIntervals(rightOp, rightPx),
+        comparisonToRelativeIntervals(leftOp, feature.valueOne.tokens(), rootFontSize, feature.toString()),
+        comparisonToRelativeIntervals(rightOp, feature.valueTwo.tokens(), rootFontSize, feature.toString()),
       ),
       exact: true,
     };

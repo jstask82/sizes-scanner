@@ -20,6 +20,24 @@ describe('sizes parser, evaluator, linter, and width derivation', () => {
     expect(evaluateSizesAtViewport(GRID_SIZES, 768)).toBeCloseTo(213.3333, 3);
   });
 
+  it('resolves viewport-relative media query thresholds', () => {
+    const sizes = '(min-width: calc(50vw + 400px)) 200px, 100px';
+    expect(evaluateSizesAtViewport(sizes, 500)).toBe(100);
+    expect(evaluateSizesAtViewport(sizes, 799)).toBe(100);
+    expect(evaluateSizesAtViewport(sizes, 800)).toBe(200);
+    expect(deriveViewportBoundariesFromSizes(sizes)).toEqual([799, 800]);
+    expect(deriveWidthsFromSizes(sizes)).toEqual([100, 200, 400]);
+    const max = '(max-width: calc(150vw - 400px)) 200px, 100px';
+    expect(evaluateSizesAtViewport(max, 799)).toBe(100);
+    expect(evaluateSizesAtViewport(max, 800)).toBe(200);
+    const strict = '(width > calc(50vw + 400px)) 200px, 100px';
+    expect(evaluateSizesAtViewport(strict, 800)).toBe(100);
+    expect(evaluateSizesAtViewport(strict, 801)).toBe(200);
+    const nested = '(min-width: max(400px, 50vw)) 200px, 100px';
+    expect(evaluateSizesAtViewport(nested, 399)).toBe(100);
+    expect(evaluateSizesAtViewport(nested, 400)).toBe(200);
+  });
+
   it('derives max widths and viewport boundaries', () => {
     expect(deriveMaxWidthFromSizes(HERO_SIZES)).toBe(991);
     expect(deriveMaxWidthFromSizes(GRID_SIZES)).toBe(599);

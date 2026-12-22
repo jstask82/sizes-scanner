@@ -641,6 +641,22 @@ describe('scanSite end-to-end with Playwright', () => {
     }
   });
 
+  it('matches Chromium when media query thresholds depend on viewport width', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 800, height: 900 } });
+      const query = '(min-width: calc(50vw + 400px))';
+      const sizes = `${query} 200px, 100px`;
+      for (const viewport of [500, 799, 800, 801]) {
+        await page.setViewportSize({ width: viewport, height: 900 });
+        const matches = await page.evaluate((value) => matchMedia(value).matches, query);
+        expect(evaluateSizesAtViewport(sizes, viewport)).toBe(matches ? 200 : 100);
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('discovers JS-mounted responsive images, escapes special IDs, and suppresses scrollbars under strict CSP', async () => {
     const browser = await chromium.launch({ headless: true });
     try {

@@ -112,6 +112,8 @@ For a fixed rendered width, the selected densities determine the candidates dire
 
 For example, `(min-width: 800px) 300px, 50vw` combines a fixed width of `300px` with a variable width below `800px`. The fixed width contributes `300px` and `600px` candidates at `1x` and `2x`; the variable range can contribute additional candidates between them. Separate fixed widths do not create intermediate candidates between each other.
 
+For `calc()`, `min()`, `max()`, and `clamp()` expressions with piecewise-linear branches, the derivation also checks intersections inside each viewport range. Other viewport-dependent math functions are sampled at integer viewport widths, so an extremum between samples can be missed. Non-linear viewport-dependent math in media query thresholds is not supported.
+
 ```ts
 import { deriveWidthsFromSizes } from 'sizes-scanner';
 
