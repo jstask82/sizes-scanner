@@ -473,6 +473,53 @@ describe('scanSite end-to-end with Playwright', () => {
     }
   });
 
+  it('audits supported picture sources and warns about sizes and format preference', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+        <style>img { display:block; width:200px; height:100px }</style>
+        <picture>
+          <source type="image/x-unsupported" srcset="${SVG_DATA_URI} 800w" sizes="200px">
+          <source type="image/svg+xml" srcset="${SVG_DATA_URI} 800w" sizes="900px">
+          <img id="typed" src="${SVG_DATA_URI}" sizes="200px">
+        </picture>
+        <picture>
+          <source type="image/webp" srcset="${SVG_DATA_URI} 800w">
+          <source type="image/avif" srcset="${SVG_DATA_URI} 800w" sizes="200px">
+          <img id="order" src="${SVG_DATA_URI}" sizes="200px">
+        </picture>
+        <picture>
+          <source media="(max-width: 500px)" type="image/webp" srcset="${SVG_DATA_URI} 800w" sizes="200px">
+          <source media="(min-width: 501px)" type="image/avif" srcset="${SVG_DATA_URI} 800w" sizes="200px">
+          <img id="different-media" src="${SVG_DATA_URI}" sizes="200px">
+        </picture>
+      `);
+      const options = { minViewport: 320, maxViewport: 384 };
+      await page.evaluate(() => {
+        (window as Window & { sourceProbeMutations?: number }).sourceProbeMutations = 0;
+        new MutationObserver((records) => {
+          (window as Window & { sourceProbeMutations?: number }).sourceProbeMutations! += records.length;
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      const report = await scanPage(page, options);
+      expect(await page.evaluate(() => (window as Window & { sourceProbeMutations?: number }).sourceProbeMutations)).toBe(0);
+      expect(report.images[0]?.audit.status).toBe('drift');
+      expect(report.images[0]?.audit.maxDrift).toBe(700);
+      expect(report.images[0]?.warnings.join(' ')).toContain('different sizes');
+      expect(report.images[1]?.warnings.join(' ')).toContain('preferred format order');
+      expect(report.images[2]?.warnings).toEqual([]);
+      const custom = await scanPage(page, { ...options, pictureFormatOrder: ['image/webp', 'image/avif'] });
+      expect(custom.images[1]?.warnings).toEqual([]);
+      const disabled = await scanPage(page, { ...options, pictureFormatOrder: false });
+      expect(disabled.images[1]?.warnings).toEqual([]);
+      expect(disabled.images[0]?.warnings.join(' ')).toContain('different sizes');
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('flags media types inside sizes attributes as invalid', async () => {
     const browser = await chromium.launch({ headless: true });
     try {

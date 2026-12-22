@@ -17,6 +17,7 @@ export interface CliConfig {
   readonly selector: string;
   readonly requireAutoFallback: boolean;
   readonly requireSrcset: boolean;
+  readonly pictureFormatOrder: readonly string[] | false | undefined;
   readonly json: boolean;
   readonly quiet: boolean;
 }
@@ -51,6 +52,8 @@ Measurement & Formatting:
   --selector <css>        CSS selector for images to inspect (default: img)
   --require-auto-fallback Require a fallback for lazy sizes="auto" (default: false)
   --require-srcset        Treat missing img or picture source srcset as an issue (default: warning)
+  --picture-format-order <list>  Preferred MIME types, comma-separated (default: image/heic,image/avif,image/webp)
+  --no-picture-format-order      Disable picture format order warnings
 
 Output:
   --json                  Print machine-readable JSON output
@@ -116,6 +119,8 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
       selector: { type: 'string' },
       'require-auto-fallback': { type: 'boolean', default: false },
       'require-srcset': { type: 'boolean', default: false },
+      'picture-format-order': { type: 'string' },
+      'no-picture-format-order': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       quiet: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -137,6 +142,9 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
   const urls = positionals.map((url) => url.trim()).filter(Boolean);
   if (urls.length === 0 && !values.sitemap) {
     throw new Error('Provide at least one URL or --sitemap <url>. Run with --help for usage.');
+  }
+  if (values['no-picture-format-order'] && values['picture-format-order'] !== undefined) {
+    throw new Error('Use either --picture-format-order or --no-picture-format-order');
   }
 
   return {
@@ -161,6 +169,9 @@ export const parseCliArgs = (argv: readonly string[]): ParsedCliAction => {
       selector: values.selector ?? 'img',
       requireAutoFallback: values['require-auto-fallback'],
       requireSrcset: values['require-srcset'],
+      pictureFormatOrder: values['no-picture-format-order']
+        ? false
+        : values['picture-format-order']?.split(',').map((type) => type.trim().toLowerCase()),
       json: values.json,
       quiet: values.quiet,
     },

@@ -245,12 +245,16 @@ At least one positional `<url>` or `--sitemap <url>` must be provided.
 | `--selector <css>` | `img` | CSS selector specifying which image elements to measure (e.g. `main img` or `.hero`). |
 | `--require-auto-fallback` | `false` | Report a missing fallback after `auto` on lazy-loaded images. Existing fallbacks are always audited. |
 | `--require-srcset` | `false` | Report images without a nonempty `srcset` on the image or a `<source>` inside its `<picture>`. With `--check`, these findings cause exit code `1`. |
+| `--picture-format-order <list>` | `image/heic,image/avif,image/webp` | Preferred MIME type order for picture sources with the same media condition. A different order produces a non-failing warning. |
+| `--no-picture-format-order` | `false` | Disable picture format order warnings. |
 
 For example, `sizes="auto, (min-width: 600px) 600px, 100vw"` uses the values after `auto` as a fallback when the browser cannot use automatic sizing. Existing fallbacks are checked against the measured layout. With `--require-auto-fallback`, an absent fallback is also reported. The suggested attribute retains `auto` and supplies an explicit alternative. `auto` on an image without `loading="lazy"` is invalid regardless of this flag.
 
 When checking a lazy `auto` image, `suggestedSizes` contains the complete `auto, ...` value. Pass only its explicit fallback to `deriveWidthsFromSizes` or `deriveMaxWidthFromSizes`: those functions derive widths from explicit sizes and cannot evaluate `auto` without a rendered image.
 
-Images without a nonempty `srcset` produce a non-failing warning in `pages[].images[].warnings`. Enable `--require-srcset` in the CLI or `requireSrcset: true` in the Playwright matcher to treat it as an issue. This presence check also covers SVGs and small images. Use `--selector` to limit it to relevant images. A `srcset` on a `<picture>` source counts toward this check. The scanner audits the `sizes` on the `<img>` itself.
+Images without a nonempty `srcset` produce a non-failing warning in `pages[].images[].warnings`. Enable `--require-srcset` in the CLI or `requireSrcset: true` in the Playwright matcher to treat it as an issue. This presence check also covers SVGs and small images. Use `--selector` to limit it to relevant images. A `srcset` on a `<picture>` source counts toward this check.
+
+For `<picture>`, the browser's media and format support determine which source's effective `sizes` is compared at each viewport. The `<img>` value is used when a source has no `sizes`. The scan uses the supplied browser, or Playwright's Chromium for the CLI, so format support may differ in other browsers. A warning reports different effective `sizes` values among width-based sources with the same media condition. A separate warning checks their configured format order. The order is a preference, not a comparison of file size or image quality. Media conditions and sizes values are compared as text after whitespace normalization.
 
 ### Output & General
 
@@ -282,6 +286,7 @@ Pass these options to `scanPage(page, options)`, `expect(page).toHaveAccurateIma
 | `requireAutoFallback` | `boolean` | `false` | Whether to require a fallback after `auto` on lazy-loaded images. Existing fallbacks are always audited. Auto sizes without lazy loading are invalid regardless of this option. |
 | `requireSrcset` | `boolean` | `false` | Report images without a nonempty `srcset` on the image or a `<source>` in its `<picture>`. |
 | `extraViewports` | `readonly number[]` | `[]` | Additional widths within the configured viewport range to measure, for example on either side of a custom breakpoint. |
+| `pictureFormatOrder` | `readonly string[] \| false` | `['image/heic', 'image/avif', 'image/webp']` | Preferred picture source MIME type order. Set to `false` to disable order warnings. |
 
 For example, use `await expect(page).toHaveAccurateImageSizes({ requireAutoFallback: true })` to require accurate fallbacks for lazy-loaded `auto` images in a Playwright test.
 

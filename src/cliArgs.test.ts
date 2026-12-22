@@ -21,6 +21,7 @@ describe('parseCliArgs', () => {
         selector: 'img',
         requireAutoFallback: false,
         requireSrcset: false,
+        pictureFormatOrder: undefined,
         json: false,
         quiet: false,
       },
@@ -100,5 +101,13 @@ describe('parseCliArgs', () => {
     expect(() => parseCliArgs(['https://example.com', '--densities', '1,'])).toThrow(
       /--densities/,
     );
+  });
+
+  it('accepts a custom or disabled picture format order', () => {
+    const custom = parseCliArgs(['https://example.com', '--picture-format-order', 'image/avif,image/webp']);
+    expect(custom.kind === 'run' && custom.config.pictureFormatOrder).toEqual(['image/avif', 'image/webp']);
+    const disabled = parseCliArgs(['https://example.com', '--no-picture-format-order']);
+    expect(disabled.kind === 'run' && disabled.config.pictureFormatOrder).toBe(false);
+    expect(() => parseCliArgs(['https://example.com', '--picture-format-order', 'image/webp', '--no-picture-format-order'])).toThrow(/either/);
   });
 });

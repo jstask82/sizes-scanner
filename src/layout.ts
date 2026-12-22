@@ -32,6 +32,8 @@ export interface LayoutScanOptions {
   readonly requireSrcset?: boolean;
   /** Additional viewport widths in px to always include in the measurement pass (e.g. CSS framework breakpoints). Defaults to `[]`. */
   readonly extraViewports?: readonly number[];
+  /** Preferred MIME type order for picture sources, or false to disable the warning. */
+  readonly pictureFormatOrder?: readonly string[] | false;
 }
 
 /** Audit classification for an existing image's `sizes` attribute. */
@@ -106,6 +108,9 @@ export interface PictureSource {
   readonly srcset: string;
   readonly sizes: string | null;
   readonly media: string | null;
+  readonly type?: string | null;
+  /** Whether the host browser supports this type. Omitted when support is unknown. */
+  readonly typeSupported?: boolean;
 }
 
 /** Image metadata read before the viewport sweep. Width measurements use the same id. */
@@ -183,6 +188,10 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
   const rootFontSize = options.rootFontSize ?? 16;
   const tolerance = options.tolerance ?? 1;
   const densities = options.densities ?? [1, 2];
+  const pictureFormatOrder = options.pictureFormatOrder === false
+    ? false
+    : (options.pictureFormatOrder ?? ['image/heic', 'image/avif', 'image/webp'])
+        .map((type) => type.trim().toLowerCase());
 
   if (!Number.isFinite(minViewport) || minViewport <= 0) {
     throw new Error(`minViewport must be a positive finite number (received ${minViewport})`);
@@ -202,6 +211,12 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
   if (densities.length === 0 || densities.some((d) => !Number.isFinite(d) || d <= 0)) {
     throw new Error('densities must contain at least one positive finite number');
   }
+  if (pictureFormatOrder !== false &&
+      (pictureFormatOrder.length === 0 ||
+        pictureFormatOrder.some((type) => !/^image\/[a-z0-9!#$&^_.+-]+$/.test(type)) ||
+        new Set(pictureFormatOrder).size !== pictureFormatOrder.length)) {
+    throw new Error('pictureFormatOrder must contain unique image MIME types, or be false');
+  }
 
   return {
     minViewport,
@@ -213,6 +228,7 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
     requireAutoFallback: options.requireAutoFallback ?? false,
     requireSrcset: options.requireSrcset ?? false,
     extraViewports: options.extraViewports ?? [],
+    pictureFormatOrder,
   };
 };
 
@@ -274,7 +290,7 @@ const auditExistingSizes = (
   const { currentSizes, hasSrcset } = image;
   const imgSizes = currentSizes?.trim() ? currentSizes : null;
   const imgHasWidthSrcset = image.hasWidthSrcset ?? (image.pictureSources ? false : hasSrcset);
-  const pictureSources = image.pictureSources ?? [];
+  const pictureSources = (image.pictureSources ?? []).filter((source) => source.typeSupported !== false);
   const widthSources = pictureSources.filter((source) => hasWidthDescriptorInSrcset(source.srcset));
 
   const missingImgSizes = imgHasWidthSrcset && !imgSizes;
@@ -420,6 +436,44 @@ type ViewportMeasurement = {
 };
 type MeasureWidths = (viewport: number, queries: readonly string[]) => ViewportMeasurement | Promise<ViewportMeasurement>;
 
+const pictureWarnings = (
+  image: LayoutImage,
+  formatOrder: readonly string[] | false,
+): string[] => {
+  const groups = new Map<string, PictureSource[]>();
+  for (const source of image.pictureSources ?? []) {
+    const media = source.media?.trim().toLowerCase().replace(/\s+/g, ' ') || 'all';
+    const group = groups.get(media) ?? [];
+    group.push(source);
+    groups.set(media, group);
+  }
+
+  const warnings: string[] = [];
+  for (const [media, sources] of groups) {
+    const sizes = new Set(sources
+      .filter((source) => hasWidthDescriptorInSrcset(source.srcset))
+      .map((source) => (source.sizes?.trim() || image.currentSizes?.trim() || '100vw')
+        .replace(/\s+/g, ' ')));
+    if (sizes.size > 1) {
+      warnings.push(`Picture sources with media "${media}" have different sizes values: ${[...sizes].join(' | ')}`);
+    }
+
+    if (formatOrder !== false) {
+      let previousRank = -1;
+      for (const source of sources) {
+        const rank = formatOrder.indexOf(source.type?.trim().toLowerCase() ?? '');
+        if (rank < 0) continue;
+        if (rank < previousRank) {
+          warnings.push(`Picture sources with media "${media}" differ from the preferred format order: ${formatOrder.join(', ')}`);
+          break;
+        }
+        previousRank = rank;
+      }
+    }
+  }
+  return warnings;
+};
+
 /** Scan image layouts using the host's viewport measurement function, in a browser or in Playwright. */
 export const scanImageLayout = async (
   rawImages: readonly LayoutImage[],
@@ -562,9 +616,12 @@ export const scanImageLayout = async (
         alt: rawImage.alt,
         loading: rawImage.loading,
         hasSrcset: rawImage.hasSrcset,
-        warnings: !rawImage.hasSrcset && !config.requireSrcset
-          ? ['No srcset found on image or picture sources']
-          : [],
+        warnings: [
+          ...(!rawImage.hasSrcset && !config.requireSrcset
+            ? ['No srcset found on image or picture sources']
+            : []),
+          ...pictureWarnings(rawImage, config.pictureFormatOrder),
+        ],
         currentSizes: rawImage.currentSizes,
         suggestedSizes: rawImage.loading?.toLowerCase() === 'lazy' && hasAutoSizesPrefix(rawImage.currentSizes ?? '')
           ? `auto, ${fit.sizes}`

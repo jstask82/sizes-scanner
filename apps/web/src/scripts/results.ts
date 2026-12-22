@@ -93,7 +93,9 @@ export function showResults(
     const status = card.querySelector<HTMLElement>('[data-image-status]')!;
     status.textContent = image.audit.issues.length
       ? `Warning: ${statusLabels[image.audit.status]}`
-      : image.warnings.length ? 'Notice: srcset missing' : statusLabels[image.audit.status];
+      : image.warnings.length === 1 && image.warnings[0] === 'No srcset found on image or picture sources'
+        ? 'Notice: srcset missing'
+        : image.warnings.length ? 'Notice' : statusLabels[image.audit.status];
     status.dataset.tone = image.audit.issues.length ? 'warn' : image.warnings.length ? 'notice' : 'good';
     const note = card.querySelector<HTMLElement>('[data-audit-note]')!;
     note.textContent = [explainAudit(image), ...image.warnings].filter(Boolean).join(' ');

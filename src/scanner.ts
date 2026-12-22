@@ -111,6 +111,8 @@ type RawDomImage = {
     readonly srcset: string;
     readonly sizes: string | null;
     readonly media: string | null;
+    readonly type: string | null;
+    readonly typeSupported?: boolean;
   }[];
   readonly currentSizes: string | null;
 };
@@ -122,6 +124,43 @@ const toLayoutImage = ({ imgSrcset, pictureSources, ...rest }: RawDomImage): Lay
   hasWidthSrcset: hasWidthDescriptorInSrcset(imgSrcset),
   pictureSources,
 });
+
+const resolveSourceTypes = async (
+  page: PlaywrightPage,
+  images: readonly RawDomImage[],
+  cache: Map<string, boolean>,
+): Promise<readonly LayoutImage[]> => {
+  const types = [...new Set(images.flatMap((image) => image.pictureSources
+    .map((source) => source.type?.trim().toLowerCase())
+    .filter((type): type is string => Boolean(type) && !cache.has(type!))))];
+  if (types.length) {
+    const support = await page.evaluate(async (mimeTypes: string[]) => {
+      const probes = mimeTypes.map((type) => {
+        const picture = document.createElement('picture');
+        const source = document.createElement('source');
+        source.type = type;
+        source.srcset = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==#source';
+        const image = document.createElement('img');
+        image.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==#fallback';
+        picture.append(source, image);
+        return image;
+      });
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+        setTimeout(resolve, 32);
+      });
+      return probes.map((image) => image.currentSrc.endsWith('#source'));
+    }, types);
+    types.forEach((type, index) => cache.set(type, support[index] ?? false));
+  }
+  return images.map((image) => toLayoutImage({
+    ...image,
+    pictureSources: image.pictureSources.map((source) => {
+      const type = source.type?.trim().toLowerCase();
+      return type ? { ...source, typeSupported: cache.get(type) ?? false } : source;
+    }),
+  }));
+};
 
 const resolvePageConfig = (options: ScanPageOptions): ResolvedPageConfig => ({
   ...resolveLayoutConfig(options),
@@ -163,6 +202,7 @@ const cleanupDomArtifacts = async (page: PlaywrightPage): Promise<void> => {
 const inspectPageDom = async (
   page: PlaywrightPage,
   selector: string,
+  typeSupport: Map<string, boolean>,
 ): Promise<{ readonly images: readonly LayoutImage[]; readonly links: readonly string[] }> => {
   const { rawImages, links } = await page.evaluate((imgSelector: string) => {
     const buildCssPath = (el: Element): string => {
@@ -192,6 +232,7 @@ const inspectPageDom = async (
               srcset: s.getAttribute('srcset')?.trim() ?? '',
               sizes: s.getAttribute('sizes'),
               media: s.getAttribute('media')?.trim() || null,
+              type: s.getAttribute('type')?.trim() || null,
             }))
         : [];
       return {
@@ -212,7 +253,7 @@ const inspectPageDom = async (
     return { rawImages, links };
   }, selector);
 
-  return { images: rawImages.map(toLayoutImage), links };
+  return { images: await resolveSourceTypes(page, rawImages, typeSupport), links };
 };
 
 const measureWidthsAtViewport = async (
@@ -222,6 +263,7 @@ const measureWidthsAtViewport = async (
   viewport: number,
   viewportHeight: number,
   queries: readonly string[],
+  typeSupport: Map<string, boolean>,
 ) => {
   await page.setViewportSize({ width: viewport, height: viewportHeight });
   const { entries, discoveredRaw, matches } = await page.evaluate(
@@ -263,6 +305,7 @@ const measureWidthsAtViewport = async (
                   srcset: s.getAttribute('srcset')?.trim() ?? '',
                   sizes: s.getAttribute('sizes'),
                   media: s.getAttribute('media')?.trim() || null,
+                  type: s.getAttribute('type')?.trim() || null,
                 }))
             : [];
           discovered.push({
@@ -287,7 +330,7 @@ const measureWidthsAtViewport = async (
     { selector: imgSelector, known: [...knownSelectors], mediaQueries: queries },
   );
 
-  const discoveredImages = discoveredRaw.map(toLayoutImage);
+  const discoveredImages = await resolveSourceTypes(page, discoveredRaw, typeSupport);
   for (const img of discoveredImages) {
     knownSelectors.add(img.id);
   }
@@ -308,12 +351,13 @@ const scanLoadedPage = async (
 
   await injectScrollbarStyle(page);
   try {
-    const { images: rawImages, links } = await inspectPageDom(page, config.selector);
+    const typeSupport = new Map<string, boolean>();
+    const { images: rawImages, links } = await inspectPageDom(page, config.selector, typeSupport);
     const knownSelectors = new Set(rawImages.map((img) => img.id));
     const layout = await scanImageLayout(
       rawImages,
       (viewport, queries) =>
-        measureWidthsAtViewport(page, config.selector, knownSelectors, viewport, viewportHeight, queries),
+        measureWidthsAtViewport(page, config.selector, knownSelectors, viewport, viewportHeight, queries, typeSupport),
       config,
     );
     const pageUrl = page.url();

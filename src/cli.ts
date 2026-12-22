@@ -35,6 +35,7 @@ const run = async (argv: readonly string[]): Promise<number> => {
     selector: config.selector,
     requireAutoFallback: config.requireAutoFallback,
     requireSrcset: config.requireSrcset,
+    ...(config.pictureFormatOrder !== undefined ? { pictureFormatOrder: config.pictureFormatOrder } : {}),
   });
 
   const output = config.json
