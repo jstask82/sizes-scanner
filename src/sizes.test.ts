@@ -29,6 +29,15 @@ describe('sizes parser, evaluator, linter, and width derivation', () => {
     ]);
   });
 
+  it('includes extrema inside nested CSS math expressions', () => {
+    const sizes = 'min(100vw, calc(1200px - 50vw))';
+    expect(deriveMaxWidthFromSizes(sizes)).toBe(800);
+    expect(deriveWidthsFromSizes(sizes).at(-1)).toBe(1600);
+    expect(deriveMaxWidthFromSizes('max(20px, min(100vw, calc(1200px - 50vw)))')).toBe(800);
+    expect(deriveMaxWidthFromSizes('min(100vw, calc(1201px - 50vw))')).toBe(801);
+    expect(deriveMaxWidthFromSizes('clamp(100px, min(100vw, calc(1200px - 50vw)), 700px)')).toBe(700);
+  });
+
   it('derives sorted responsive srcset widths', () => {
     expect(deriveWidthsFromSizes(HERO_SIZES)).toEqual([288, 435, 560, 657, 870, 1120, 1313, 1982]);
     expect(deriveWidthsFromSizes(GRID_SIZES)).toEqual([216, 296, 336, 432, 592, 599, 820, 1198]);

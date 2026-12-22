@@ -79,6 +79,7 @@ type ParsedSizeSegment = {
   readonly intervals: readonly Interval[];
   readonly evaluate: (viewportWidth: number) => number;
   readonly usesVw: boolean;
+  readonly extrema: (lo: number, hi: number) => readonly number[];
 };
 
 type ParsedSizesResult = {
@@ -180,10 +181,72 @@ const resolveTokensToPx = (
   throw new Error(`Could not resolve CSS length "${sourceLabel}" to pixels (got "${solved}")`);
 };
 
+// Every branch of a piecewise-linear CSS expression is an affine expression. Expanding
+// min/max/clamp lets us inspect their intersections without sampling every viewport.
+const expandSizeBranches = (nodes: readonly ComponentValue[]): string[] => {
+  let expressions = [''];
+  for (const node of nodes) {
+    let alternatives: string[];
+    if (isFunctionNode(node)) {
+      const name = node.getName().toLowerCase();
+      if (name === 'min' || name === 'max' || name === 'clamp') {
+        const args = parseCommaSeparatedListOfComponentValues(node.value.flatMap((part) => part.tokens()));
+        alternatives = args.flatMap((arg) => expandSizeBranches(arg));
+        alternatives = alternatives.map((expression) => `calc(${expression})`);
+      } else {
+        alternatives = expandSizeBranches(node.value).map((expression) => `${node.getName()}(${expression})`);
+      }
+    } else if (isSimpleBlockNode(node)) {
+      alternatives = expandSizeBranches(node.value).map((expression) => `(${expression})`);
+    } else {
+      alternatives = [node.toString()];
+    }
+    expressions = expressions.flatMap((prefix) => alternatives.map((suffix) => prefix + suffix));
+  }
+  return expressions;
+};
+
+const sizeExtrema = (
+  valueNode: ComponentValue,
+  rootFontSize: number,
+  evaluate: (viewport: number) => number,
+): ((lo: number, hi: number) => readonly number[]) => {
+  const branches = expandSizeBranches([valueNode]).map((expression) => {
+    const tokens = tokenize({ css: expression });
+    const valueAt = (viewport: number) => resolveTokensToPx(tokens, viewport, rootFontSize, expression);
+    const intercept = valueAt(0);
+    const slope = (valueAt(1000) - intercept) / 1000;
+    const linear = [250, 2000].every((viewport) =>
+      Math.abs(valueAt(viewport) - (intercept + slope * viewport)) < 1e-7,
+    );
+    return { intercept, slope, linear };
+  });
+
+  return (lo, hi) => {
+    const points = [lo, hi];
+    if (branches.every((branch) => branch.linear)) {
+      const lines = [...branches, { intercept: 0, slope: 0, linear: true }];
+      for (let i = 0; i < lines.length; i++) {
+        for (let j = i + 1; j < lines.length; j++) {
+          const first = lines[i]!;
+          const second = lines[j]!;
+          if (first.slope === second.slope) continue;
+          const intersection = (second.intercept - first.intercept) / (first.slope - second.slope);
+          if (intersection > lo && intersection < hi) points.push(intersection);
+        }
+      }
+    } else {
+      // Other math functions need viewport sampling because their extrema need not be linear.
+      for (let viewport = Math.ceil(lo); viewport < hi; viewport++) points.push(viewport);
+    }
+    return points.map(evaluate);
+  };
+};
+
 const compileSourceSizeValue = (
   valueNode: ComponentValue,
   rootFontSize: number,
-): { readonly usesVw: boolean; readonly evaluate: (viewportWidth: number) => number } => {
+): Pick<ParsedSizeSegment, 'usesVw' | 'evaluate' | 'extrema'> => {
   const sourceLabel = valueNode.toString().trim();
   const valueTokens = valueNode.tokens();
   const usesVw = hasVwUnit(valueTokens);
@@ -199,11 +262,9 @@ const compileSourceSizeValue = (
     throw new Error(`Negative CSS length "${sourceLabel}" is not valid in sizes`);
   }
 
-  return {
-    usesVw,
-    evaluate: (vw: number): number =>
-      Math.max(0, resolveTokensToPx(valueTokens, vw, rootFontSize, sourceLabel)),
-  };
+  const evaluate = (vw: number): number =>
+    Math.max(0, resolveTokensToPx(valueTokens, vw, rootFontSize, sourceLabel));
+  return { usesVw, evaluate, extrema: sizeExtrema(valueNode, rootFontSize, evaluate) };
 };
 
 const comparisonToIntervals = (op: MediaFeatureComparison, px: number): readonly Interval[] => {
@@ -491,7 +552,7 @@ const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
   }>(
     (state, { entry, mediaTokens, valueNode }) => {
       const { intervals, exact } = parseMediaConditionBounds(mediaTokens, rootFontSize);
-      const { usesVw, evaluate } = compileSourceSizeValue(valueNode, rootFontSize);
+      const { usesVw, evaluate, extrema } = compileSourceSizeValue(valueNode, rootFontSize);
       const matched = intersectIntervalSets(state.remaining, intervals);
 
       if (matched.length === 0) {
@@ -511,7 +572,7 @@ const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
       }).join('').trim();
       return {
         remaining: exact ? subtractIntervalSets(state.remaining, intervals) : state.remaining,
-        segments: [...state.segments, { entry, intervals: matched, evaluate, usesVw, browserQuery }],
+        segments: [...state.segments, { entry, intervals: matched, evaluate, extrema, usesVw, browserQuery }],
         unreachableEntries: state.unreachableEntries,
       };
     },
@@ -528,6 +589,7 @@ const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
             browserQuery: undefined,
             intervals: remaining,
             evaluate: (vw: number) => vw,
+            extrema: (lo: number, hi: number) => [lo, hi],
             usesVw: true,
           },
         ]
@@ -648,14 +710,10 @@ export const deriveMaxWidthFromSizes = (
   assertAllEntriesReachable(sizes, unreachableEntries);
 
   const maxWidth = segments.reduce(
-    (best, { intervals, evaluate, usesVw }) =>
+    (best, { intervals, extrema, usesVw }) =>
       intervals.reduce((segmentBest, [mLo, mHi]) => {
-        const candidate =
-          mHi === Infinity
-            ? usesVw
-              ? Math.max(evaluate(mLo), evaluate(Math.max(mLo, maxViewport)))
-              : evaluate(mLo)
-            : Math.max(evaluate(mLo), evaluate(mHi));
+        const upper = mHi === Infinity ? (usesVw ? Math.max(mLo, maxViewport) : mLo) : mHi;
+        const candidate = Math.max(...extrema(mLo, upper));
         return Math.max(segmentBest, candidate);
       }, best),
     0,
@@ -714,13 +772,12 @@ export const deriveWidthsFromSizes = (
   assertAllEntriesReachable(sizes, unreachableEntries);
 
   const viewportBounds: readonly Interval[] = [[minViewport, maxViewport]];
-  const ranges = segments.flatMap(({ intervals, evaluate, usesVw }) =>
+  const ranges = segments.flatMap(({ intervals, extrema }) =>
     intersectIntervalSets(intervals, viewportBounds).flatMap(([lo, hi]) => {
-      const first = evaluate(lo);
-      const last = usesVw ? evaluate(hi) : first;
+      const values = extrema(lo, hi);
       return densities.flatMap((density) => {
-        const min = Math.ceil(Math.min(first, last) * density);
-        const max = Math.ceil(Math.max(first, last) * density);
+        const min = Math.ceil(Math.min(...values) * density);
+        const max = Math.ceil(Math.max(...values) * density);
         return min > 0 && max > 0 ? [{ min, max }] : [];
       });
     }),
