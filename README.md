@@ -206,6 +206,8 @@ When passed the same attribute, `deriveWidthsFromSizes` considers both possible 
 
 The scanner derives its own width suggestions from the layout it measures. It varies the viewport width at a fixed height, so its suggestions reflect the orientations reached during that scan.
 
+Image attributes are read when an image is first discovered during a scan. If JavaScript changes an existing image's `sizes`, `srcset`, or `<picture>` sources while the viewport sweep is running, the audit continues to use the attributes read earlier. To check a different application state, trigger the change in Playwright and run `scanPage` or the matcher again.
+
 ## CLI Arguments & Options
 
 ```text
