@@ -33,6 +33,23 @@ async function openPlayground(t, width) {
   return page;
 }
 
+test('loads the preview images under the measurement frame content security policy', async (t) => {
+  const page = await openPlayground(t, 1280);
+  for (const selector of ['#measurement-host iframe', '#preview-frame-host iframe']) {
+    const frame = page.frameLocator(selector);
+    for (const imageSelector of ['.example-logo', '.image', '.card-image']) {
+      await frame.locator(imageSelector).evaluate(async (image) => {
+        if (!image.complete) await new Promise((resolve) => {
+          image.addEventListener('load', resolve, { once: true });
+          image.addEventListener('error', resolve, { once: true });
+        });
+      });
+      assert.ok(await frame.locator(imageSelector).evaluate((image) => image.naturalWidth > 0));
+    }
+    assert.match(await frame.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'), /img-src https?:\/\/127\.0\.0\.1:\d+ data:/);
+  }
+});
+
 test('checks auto fallbacks and updates widths for selected pixel densities', async (t) => {
   const page = await openPlayground(t, 1280);
   const card = page.locator('.image-result[data-selector=".card-image"]');

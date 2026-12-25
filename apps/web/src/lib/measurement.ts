@@ -16,7 +16,7 @@ export async function createMeasurement(
     frame.addEventListener('load', () => resolve(), { once: true }),
   );
   frame.srcdoc = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${location.origin} data:">
     <link rel="preload" as="image" href="${heroPlaceholder}">
     <style>
       *{box-sizing:border-box}html,body{margin:0;overflow:hidden}
