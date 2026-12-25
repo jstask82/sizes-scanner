@@ -2,6 +2,7 @@ import { calc } from '@csstools/css-calc';
 import {
   isFunctionNode,
   isSimpleBlockNode,
+  isTokenNode,
   isWhiteSpaceOrCommentNode,
   parseCommaSeparatedListOfComponentValues,
   type ComponentValue,
@@ -95,13 +96,25 @@ const assertPositiveOption = (value: number, name: string): void => {
   }
 };
 
+// Represent open interval boundaries with the adjacent IEEE-754 value.
+const nextNumber = (value: number): number => {
+  if (value === Infinity) return Infinity;
+  if (value === 0) return Number.MIN_VALUE;
+  const bits = new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0, value);
+  bits.setBigUint64(0, bits.getBigUint64(0) + (value > 0 ? 1n : -1n));
+  return bits.getFloat64(0);
+};
+
+const previousNumber = (value: number): number => -nextNumber(-value);
+
 const normalizeIntervals = (intervals: readonly Interval[]): readonly Interval[] =>
   intervals
     .filter(([lo, hi]) => lo <= hi)
     .toSorted(([aLo], [bLo]) => aLo - bLo)
     .reduce<readonly Interval[]>((acc, [lo, hi]) => {
       const prev = acc.at(-1);
-      if (!prev || lo > prev[1] + 1) return [...acc, [lo, hi]];
+      if (!prev || lo > nextNumber(prev[1])) return [...acc, [lo, hi]];
       return [...acc.slice(0, -1), [prev[0], Math.max(prev[1], hi)]];
     }, []);
 
@@ -128,8 +141,8 @@ const subtractInterval = (
     : intervals.flatMap(([rLo, rHi]): readonly Interval[] => {
         if (rHi < cLo || rLo > cHi) return [[rLo, rHi]];
         return [
-          ...(rLo < cLo ? ([[rLo, cLo - 1]] as const) : []),
-          ...(rHi > cHi ? ([[cHi + 1, rHi]] as const) : []),
+          ...(rLo < cLo ? ([[rLo, previousNumber(cLo)]] as const) : []),
+          ...(rHi > cHi ? ([[nextNumber(cHi), rHi]] as const) : []),
         ];
       });
 
@@ -182,7 +195,7 @@ const resolveTokensToPx = (
 };
 
 // Every branch of a piecewise-linear CSS expression is an affine expression. Expanding
-// min/max/clamp lets us inspect their intersections without sampling every viewport.
+// min/max/clamp/abs lets us inspect their intersections without sampling every viewport.
 const expandSizeBranches = (nodes: readonly ComponentValue[]): string[] => {
   let expressions = [''];
   for (const node of nodes) {
@@ -193,6 +206,11 @@ const expandSizeBranches = (nodes: readonly ComponentValue[]): string[] => {
         const args = parseCommaSeparatedListOfComponentValues(node.value.flatMap((part) => part.tokens()));
         alternatives = args.flatMap((arg) => expandSizeBranches(arg));
         alternatives = alternatives.map((expression) => `calc(${expression})`);
+      } else if (name === 'abs') {
+        alternatives = expandSizeBranches(node.value).flatMap((expression) => [
+          `calc(${expression})`,
+          `calc(-1 * (${expression}))`,
+        ]);
       } else {
         alternatives = expandSizeBranches(node.value).map((expression) => `${node.getName()}(${expression})`);
       }
@@ -206,32 +224,88 @@ const expandSizeBranches = (nodes: readonly ComponentValue[]): string[] => {
   return expressions;
 };
 
-const hasOtherViewportMath = (nodes: readonly ComponentValue[]): boolean => nodes.some((node) => {
-  if (isFunctionNode(node)) {
-    const name = node.getName().toLowerCase();
-    return (!['calc', 'min', 'max', 'clamp'].includes(name) && hasVwUnit(node.tokens())) ||
-      hasOtherViewportMath(node.value);
+type Linearity = { readonly supported: boolean; readonly dependsOnViewport: boolean };
+
+/** Check the expression structure, including products and divisors, before deriving extrema. */
+const analyzeLinearity = (nodes: readonly ComponentValue[]): Linearity => {
+  let sumDepends = false;
+  let productDepends = false;
+  let operator: string | undefined;
+  let hasOperand = false;
+
+  for (const node of nodes) {
+    if (isWhiteSpaceOrCommentNode(node)) continue;
+    const text = node.toString();
+    if (isTokenNode(node) && ['+', '-', '*', '/'].includes(text)) {
+      if (!hasOperand || operator) return { supported: false, dependsOnViewport: true };
+      operator = text;
+      continue;
+    }
+
+    let value: Linearity;
+    if (isFunctionNode(node)) {
+      const name = node.getName().toLowerCase();
+      const dependsOnViewport = hasVwUnit(node.tokens());
+      if (!dependsOnViewport) {
+        value = { supported: true, dependsOnViewport: false };
+      } else if (name === 'calc' || name === 'abs') {
+        value = analyzeLinearity(node.value);
+      } else if (name === 'min' || name === 'max' || name === 'clamp') {
+        const args = parseCommaSeparatedListOfComponentValues(node.value.flatMap((part) => part.tokens()));
+        const analyses = args.map(analyzeLinearity);
+        value = {
+          supported: analyses.every((analysis) => analysis.supported),
+          dependsOnViewport: analyses.some((analysis) => analysis.dependsOnViewport),
+        };
+      } else {
+        value = { supported: false, dependsOnViewport: true };
+      }
+    } else if (isSimpleBlockNode(node)) {
+      value = analyzeLinearity(node.value);
+    } else {
+      value = { supported: true, dependsOnViewport: hasVwUnit(node.tokens()) };
+    }
+
+    if (!value.supported || (hasOperand && !operator)) {
+      return { supported: false, dependsOnViewport: true };
+    }
+    if (operator === '+' || operator === '-') {
+      sumDepends ||= productDepends;
+      productDepends = value.dependsOnViewport;
+    } else if (operator === '*') {
+      if (productDepends && value.dependsOnViewport) {
+        return { supported: false, dependsOnViewport: true };
+      }
+      productDepends ||= value.dependsOnViewport;
+    } else if (operator === '/') {
+      if (value.dependsOnViewport) return { supported: false, dependsOnViewport: true };
+    } else {
+      productDepends = value.dependsOnViewport;
+    }
+    hasOperand = true;
+    operator = undefined;
   }
-  return isSimpleBlockNode(node) && hasOtherViewportMath(node.value);
-});
+
+  return { supported: hasOperand && !operator, dependsOnViewport: sumDepends || productDepends };
+};
 
 const sizeExtrema = (
   valueNode: ComponentValue,
   rootFontSize: number,
   evaluate: (viewport: number) => number,
 ): ((lo: number, hi: number) => readonly number[]) => {
-  let branches: { intercept: number; slope: number; linear: boolean }[] | undefined;
+  let branches: { intercept: number; slope: number }[] | undefined;
 
   return (lo, hi) => {
+    if (!analyzeLinearity([valueNode]).supported) {
+      throw new Error(`Cannot reliably derive widths from viewport-dependent CSS expression "${valueNode.toString().trim()}"`);
+    }
     branches ??= expandSizeBranches([valueNode]).map((expression) => {
       const tokens = tokenize({ css: expression });
       const valueAt = (viewport: number) => resolveTokensToPx(tokens, viewport, rootFontSize, expression);
       const intercept = valueAt(0);
       const slope = (valueAt(1000) - intercept) / 1000;
-      const linear = !hasOtherViewportMath(parseCommaSeparatedListOfComponentValues(tokens).flat()) && [250, 2000].every((viewport) =>
-        Math.abs(valueAt(viewport) - (intercept + slope * viewport)) < 1e-7,
-      );
-      return { intercept, slope, linear };
+      return { intercept, slope };
     });
     let min = Math.min(evaluate(lo), evaluate(hi));
     let max = Math.max(evaluate(lo), evaluate(hi));
@@ -240,20 +314,15 @@ const sizeExtrema = (
       min = Math.min(min, width);
       max = Math.max(max, width);
     };
-    if (branches.every((branch) => branch.linear)) {
-      const lines = [...branches, { intercept: 0, slope: 0, linear: true }];
-      for (let i = 0; i < lines.length; i++) {
-        for (let j = i + 1; j < lines.length; j++) {
-          const first = lines[i]!;
-          const second = lines[j]!;
-          if (first.slope === second.slope) continue;
-          const intersection = (second.intercept - first.intercept) / (first.slope - second.slope);
-          if (intersection > lo && intersection < hi) consider(intersection);
-        }
+    const lines = [...branches, { intercept: 0, slope: 0 }];
+    for (let i = 0; i < lines.length; i++) {
+      for (let j = i + 1; j < lines.length; j++) {
+        const first = lines[i]!;
+        const second = lines[j]!;
+        if (first.slope === second.slope) continue;
+        const intersection = (second.intercept - first.intercept) / (first.slope - second.slope);
+        if (intersection > lo && intersection < hi) consider(intersection);
       }
-    } else {
-      // Other math functions need viewport sampling because their extrema need not be linear.
-      for (let viewport = Math.ceil(lo); viewport < hi; viewport++) consider(viewport);
     }
     return [min, max];
   };
@@ -262,8 +331,12 @@ const sizeExtrema = (
 const compileSourceSizeValue = (
   valueNode: ComponentValue,
   rootFontSize: number,
+  requireReliableExtrema: boolean,
 ): Pick<ParsedSizeSegment, 'usesVw' | 'evaluate' | 'extrema'> => {
   const sourceLabel = valueNode.toString().trim();
+  if (requireReliableExtrema && !analyzeLinearity([valueNode]).supported) {
+    throw new Error(`Cannot reliably derive widths from viewport-dependent CSS expression "${sourceLabel}"`);
+  }
   const valueTokens = valueNode.tokens();
   const usesVw = hasVwUnit(valueTokens);
   const isMathFunction = isFunctionNode(valueNode);
@@ -286,15 +359,15 @@ const compileSourceSizeValue = (
 const comparisonToIntervals = (op: MediaFeatureComparison, px: number): readonly Interval[] => {
   switch (op) {
     case MediaFeatureGT.GT_OR_EQ:
-      return normalizeIntervals([[Math.ceil(px), Infinity]]);
+      return normalizeIntervals([[Math.max(0, px), Infinity]]);
     case MediaFeatureGT.GT:
-      return normalizeIntervals([[Math.floor(px) + 1, Infinity]]);
+      return normalizeIntervals([[Math.max(0, nextNumber(px)), Infinity]]);
     case MediaFeatureLT.LT_OR_EQ:
-      return normalizeIntervals([[0, Math.floor(px)]]);
+      return normalizeIntervals([[0, px]]);
     case MediaFeatureLT.LT:
-      return normalizeIntervals([[0, Math.ceil(px) - 1]]);
+      return normalizeIntervals([[0, previousNumber(px)]]);
     case MediaFeatureEQ.EQ:
-      return normalizeIntervals([[Math.ceil(px), Math.floor(px)]]);
+      return normalizeIntervals([[px, px]]).filter(([lo]) => lo >= 0);
   }
 };
 
@@ -309,7 +382,7 @@ const comparisonToRelativeIntervals = (
   }
 
   const nodes = parseCommaSeparatedListOfComponentValues([...tokens]).flat();
-  if (hasOtherViewportMath(nodes)) {
+  if (!analyzeLinearity(nodes).supported) {
     throw new Error(`Non-linear viewport-dependent media condition is not supported: "${label}"`);
   }
   const lines = expandSizeBranches(nodes).map((branch) => {
@@ -317,9 +390,6 @@ const comparisonToRelativeIntervals = (
     const at = (viewport: number) => resolveTokensToPx(branchTokens, viewport, rootFontSize, branch);
     const intercept = at(0);
     const slope = (at(1000) - intercept) / 1000;
-    if ([250, 2000].some((viewport) => Math.abs(at(viewport) - (intercept + slope * viewport)) > 1e-7)) {
-      throw new Error(`Non-linear viewport-dependent media condition is not supported: "${label}"`);
-    }
     return { intercept, slope };
   });
   lines.push({ intercept: 0, slope: 1 });
@@ -332,8 +402,7 @@ const comparisonToRelativeIntervals = (
       if (left.slope === right.slope) continue;
       const intersection = (right.intercept - left.intercept) / (left.slope - right.slope);
       if (!Number.isFinite(intersection) || intersection < 0) continue;
-      points.add(Math.max(0, Math.floor(intersection)));
-      points.add(Math.max(0, Math.floor(intersection) + 1));
+      points.add(intersection);
     }
   }
 
@@ -348,10 +417,15 @@ const comparisonToRelativeIntervals = (
       case MediaFeatureEQ.EQ: return viewport === width;
     }
   };
-  return normalizeIntervals(boundaries.flatMap((lo, index): readonly Interval[] => {
+  return normalizeIntervals(boundaries.flatMap((boundary, index): readonly Interval[] => {
     const next = boundaries[index + 1];
-    const hi = next === undefined ? Infinity : next - 1;
-    return matches(lo) ? [[lo, hi]] : [];
+    const lo = nextNumber(boundary);
+    const hi = next === undefined ? Infinity : previousNumber(next);
+    const sample = next === undefined ? Math.max(lo, boundary + Math.max(1, Math.abs(boundary))) : lo + (hi - lo) / 2;
+    return [
+      ...(matches(boundary) ? ([[boundary, boundary]] as const) : []),
+      ...(lo <= hi && matches(sample) ? ([[lo, hi]] as const) : []),
+    ];
   }));
 };
 
@@ -421,7 +495,7 @@ const evaluateMediaFeature = (
       throw new Error(`Invalid or unknown media feature in sizes attribute: "(${feature.toString()})"`);
     }
     if (featureName === 'width') {
-      return { intervals: [[1, Infinity]], exact: true };
+      return { intervals: [[Number.MIN_VALUE, Infinity]], exact: true };
     }
     return { intervals: ALL_VIEWPORTS, exact: false };
   }
@@ -592,7 +666,7 @@ const splitEntryNodes = (
   };
 };
 
-const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
+const parseSizes = (sizes: string, rootFontSize: number, requireReliableExtrema = false): ParsedSizesResult => {
   assertPositiveOption(rootFontSize, 'rootFontSize');
   const entries = parseCommaSeparatedListOfComponentValues(tokenize({ css: sizes }))
     .map(splitEntryNodes)
@@ -609,7 +683,7 @@ const parseSizes = (sizes: string, rootFontSize: number): ParsedSizesResult => {
   }>(
     (state, { entry, mediaTokens, valueNode }) => {
       const { intervals, exact } = parseMediaConditionBounds(mediaTokens, rootFontSize);
-      const { usesVw, evaluate, extrema } = compileSourceSizeValue(valueNode, rootFontSize);
+      const { usesVw, evaluate, extrema } = compileSourceSizeValue(valueNode, rootFontSize, requireReliableExtrema);
       const matched = intersectIntervalSets(state.remaining, intervals);
 
       if (matched.length === 0) {
@@ -704,9 +778,8 @@ const evaluateParsedSizes = (
   viewportWidth: number,
   matchingQueries?: ReadonlySet<string>,
 ): number => {
-  const integerViewport = Math.round(viewportWidth);
   const matched = segments.find(({ intervals, browserQuery }) =>
-    intervals.some(([lo, hi]) => integerViewport >= lo && integerViewport <= hi) &&
+    intervals.some(([lo, hi]) => viewportWidth >= lo && viewportWidth <= hi) &&
     (!browserQuery || !matchingQueries || matchingQueries.has(browserQuery)),
   );
   if (!matched) {
@@ -733,7 +806,8 @@ const viewportBoundaries = (segments: readonly ParsedSizeSegment[]): number[] =>
   ...new Set(
     segments.flatMap(({ intervals }) =>
       intervals.flatMap(([lo, hi]) =>
-        [lo, hi].filter((width) => Number.isFinite(width) && width > 0),
+        [lo, hi].filter((width) => Number.isFinite(width) && width > 0)
+          .flatMap((width) => [Math.floor(width), Math.ceil(width)].filter((value) => value > 0)),
       ),
     ),
   ),
@@ -753,7 +827,7 @@ export const prepareSizesAudit = (sizes: string, rootFontSize: number) => {
 
 /**
  * Derives the maximum rendered 1x CSS pixel width from an HTML `sizes` attribute string.
- * Throws if any entry in `sizes` is unreachable.
+ * Throws if any entry is unreachable or a viewport-dependent expression cannot be analyzed reliably.
  *
  * @param sizes - The HTML `sizes` attribute string.
  * @param options - Optional initial font size (default `16`) and fallback max viewport width (default `1920`).
@@ -763,7 +837,7 @@ export const deriveMaxWidthFromSizes = (
   { rootFontSize = 16, maxViewport = 1920 }: SizesOptions = {},
 ): number => {
   assertPositiveOption(maxViewport, 'maxViewport');
-  const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize);
+  const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize, true);
   assertAllEntriesReachable(sizes, unreachableEntries);
 
   const maxWidth = segments.reduce(
@@ -795,7 +869,8 @@ const fillWidthGap = (prev: number, next: number, maxStepRatio: number): readonl
 
 /**
  * Derives a compact, sorted `widths` array for responsive `srcset` generation directly from an
- * HTML `sizes` attribute string. Throws if any entry in `sizes` is unreachable.
+ * HTML `sizes` attribute string. Throws if an entry is unreachable or a viewport-dependent expression
+ * cannot be analyzed reliably.
  *
  * @param sizes - The HTML `sizes` attribute string.
  * @param options - Optional viewport range, DPR densities, and step ratio thresholds.
@@ -825,7 +900,7 @@ export const deriveWidthsFromSizes = (
   if (densities.length === 0 || densities.some((d) => !Number.isFinite(d) || d <= 0)) {
     throw new Error('densities must contain at least one positive finite number');
   }
-  const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize);
+  const { segments, unreachableEntries } = parseSizes(sizes, rootFontSize, true);
   assertAllEntriesReachable(sizes, unreachableEntries);
 
   const viewportBounds: readonly Interval[] = [[minViewport, maxViewport]];

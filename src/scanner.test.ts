@@ -181,7 +181,7 @@ describe('scanSite end-to-end with Playwright', () => {
     expect(hero?.suggestedSizes).toBe(
       '(min-width: 1245px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)',
     );
-    expect(hero?.suggestedMaxWidth).toBe(991);
+    expect(hero?.suggestedMaxWidth).toBe(992);
 
     const card = homePage?.images.find((img) => img.alt === 'Drifting card');
     expect(card?.audit.status).toBe('drift');

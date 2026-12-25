@@ -52,7 +52,7 @@ test('checks auto fallbacks and updates widths for selected pixel densities', as
   await page.getByRole('radio', { name: '1x / 2x / 3x' }).check();
   await page.waitForFunction(() => document.querySelector('.image-result[data-selector=".card-image"] [data-astro-example]')?.textContent?.includes('densities: [1, 2, 3]'));
   const widths = JSON.parse(await card.locator('[data-suggested-widths]').textContent());
-  assert.equal(Math.max(...widths), 1725);
+  assert.equal(Math.max(...widths), 1728);
   assert.match(await page.locator('#layout-html').textContent(), /sizes="auto, 100vw"/);
 });
 
@@ -101,7 +101,7 @@ test('switches between auto, valid and mismatched sizes with real image variants
   const cardResult = page.locator('.image-result[data-selector=".card-image"]');
   assert.equal(await page.locator('.image-result').count(), 3);
   assert.equal(await cardResult.locator('[data-image-status]').textContent(), 'Attribute matches');
-  assert.equal(await cardResult.locator('[data-max-width]').textContent(), '575CSS px');
+  assert.equal(await cardResult.locator('[data-max-width]').textContent(), '576CSS px');
   assert.match(await cardResult.locator('[data-suggested-sizes]').textContent(), /min-width: 640px/);
   for (const [result, imageName, loading] of [[heroResult, 'heroImage', 'eager'], [cardResult, 'cardImage', 'lazy']]) {
     const example = await result.locator('[data-astro-example]').textContent();
