@@ -33,7 +33,7 @@ async function openPlayground(t, width) {
   return page;
 }
 
-test('loads the preview images under the measurement frame content security policy', async (t) => {
+test('loads images under the content security policy in both frames', async (t) => {
   const page = await openPlayground(t, 1280);
   for (const selector of ['#measurement-host iframe', '#preview-frame-host iframe']) {
     const frame = page.frameLocator(selector);
@@ -48,6 +48,37 @@ test('loads the preview images under the measurement frame content security poli
     }
     assert.match(await frame.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'), /img-src https?:\/\/127\.0\.0\.1:\d+ data:/);
   }
+});
+
+test('only the visible preview fetches image files, including during rescans', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+  t.after(() => page.close());
+  const requests = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/images/')) requests.push(request);
+  });
+  await page.goto(`http://127.0.0.1:${server.port}`);
+  await page.getByRole('status').filter({ hasText: '3 images detected' }).waitFor();
+  const preview = page.frameLocator('#preview-frame-host iframe');
+  await preview.locator('img').evaluateAll((images) => Promise.all(images.map((image) => image.decode())));
+  const measurement = page.frameLocator('#measurement-host iframe');
+  assert.equal(await measurement.locator('img[srcset], link[rel="preload"]').count(), 0);
+  assert.equal(await measurement.locator('.image').evaluate((image) => getComputedStyle(image).backgroundImage), 'none');
+
+  const iframe = await page.locator('#preview-frame-host iframe').elementHandle();
+  const previewFrame = await iframe.contentFrame();
+  assert.ok(requests.every((request) => request.frame() === previewFrame));
+  const files = requests.map((request) => new URL(request.url()).pathname);
+  assert.deepEqual(files.sort(), [
+    '/images/alpine-pixel-logo.png',
+    '/images/alpine-ridge-1600.webp',
+    '/images/alpine-ridge-placeholder-960.avif',
+    '/images/alpine-trail-800.webp',
+  ]);
+  const initialCount = requests.length;
+  await page.getByRole('radio', { name: 'rem', exact: true }).check();
+  await page.locator('[data-suggested-sizes]').filter({ hasText: 'rem' }).first().waitFor();
+  assert.equal(requests.length, initialCount);
 });
 
 test('checks auto fallbacks and updates widths for selected pixel densities', async (t) => {

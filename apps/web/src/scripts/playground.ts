@@ -1,18 +1,13 @@
 import { byId } from '../lib/dom';
-import { createMeasurement } from '../lib/measurement';
-import { cardSizes, exampleCss, exampleSizes, viewportRange } from '../lib/example';
+import { createPlaygroundLayout } from '../lib/measurement';
+import { cardSizes, exampleSizes, viewportRange } from '../lib/example';
 import { enableCopy, setStatus, showMessage, showResults } from './results';
 
 async function startPlayground() {
-  const measurement = await createMeasurement(
-    byId('measurement-host'),
-    byId<HTMLImageElement>('preview-photo'),
-    byId<HTMLImageElement>('card-photo'),
-  );
-  const preview = await createMeasurement(
+  const preview = await createPlaygroundLayout(
     byId('preview-frame-host'),
-    byId<HTMLImageElement>('preview-photo'),
-    byId<HTMLImageElement>('card-photo'),
+    byId('measurement-host'),
+    byId<HTMLTemplateElement>('example-layout'),
   );
   const slider = byId<HTMLInputElement>('viewport');
   const number = byId<HTMLInputElement>('viewport-number');
@@ -104,16 +99,14 @@ async function startPlayground() {
     if (scanning) return;
     scanning = true;
     const scanRevision = revision;
-    const heroSizes = currentSizes('hero');
-    const cardSizes = currentSizes('card');
     byId('results').setAttribute('aria-busy', 'true');
     setStatus('Scanning …');
     try {
       const unit = new FormData(form).get('unit') === 'rem' ? 'rem' : 'px';
       const densities = String(new FormData(form).get('densities')).split(',').map(Number);
-      const result = await measurement.scan(heroSizes, cardSizes, densities, unit, byId<HTMLInputElement>('require-srcset').checked, byId<HTMLInputElement>('require-auto-fallback').checked);
+      const result = await preview.scan(densities, unit, byId<HTMLInputElement>('require-srcset').checked, byId<HTMLInputElement>('require-auto-fallback').checked);
       if (scanRevision !== revision) return;
-      if (result.images.length) showResults(result.images, result.measuredViewports.length, densities, measurement.rootFontSize);
+      if (result.images.length) showResults(result.images, result.measuredViewports.length, densities, preview.rootFontSize);
       else {
         setStatus('No visible image', 'warn');
         showMessage('The image has no width across the measurement range. Check its CSS rules.');
@@ -174,8 +167,6 @@ async function startPlayground() {
     changed();
   });
   enableCopy();
-  measurement.setCss(exampleCss);
-  preview.setCss(exampleCss);
   updateHtml();
   updateViewport(slider.valueAsNumber);
   changed();
