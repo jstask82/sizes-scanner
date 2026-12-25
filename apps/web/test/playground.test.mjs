@@ -33,6 +33,31 @@ async function openPlayground(t, width) {
   return page;
 }
 
+test('allows DevTools to observe preview paints while blocking scripts in the markup', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  // Reproduce the DevTools callback in headless Chromium, before the first paint.
+  await page.addInitScript(() => {
+    if (window !== window.top) {
+      new PerformanceObserver(() => console.debug('Frame painted')).observe({ type: 'paint' });
+    }
+  });
+  const paint = page.waitForEvent('console', (message) =>
+    message.type() === 'error' || message.text() === 'Frame painted',
+  );
+  await page.goto(`http://127.0.0.1:${server.port}`);
+  assert.equal((await paint).text(), 'Frame painted');
+  assert.equal(await page.locator('#measurement-host iframe').getAttribute('sandbox'), 'allow-same-origin');
+
+  const executed = await page.frameLocator('#preview-frame-host iframe').locator('body').evaluate((body) => {
+    const script = document.createElement('script');
+    script.textContent = 'document.currentScript.dataset.executed = "yes"';
+    body.append(script);
+    return script.hasAttribute('data-executed');
+  });
+  assert.equal(executed, false);
+});
+
 test('loads images under the content security policy in both frames', async (t) => {
   const page = await openPlayground(t, 1280);
   for (const selector of ['#measurement-host iframe', '#preview-frame-host iframe']) {
