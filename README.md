@@ -313,7 +313,8 @@ All utilities are exported from `sizes-scanner` (and `sizesMatchers` additionall
 pnpm test        # Unit + Playwright integration tests
 pnpm check       # TypeScript strict type-checking
 pnpm build       # Compile ESM + declarations to dist/
+pnpm dev:web     # Develop the Astro site
 pnpm check:web   # Type-check the Astro site
-pnpm build:web   # Build the site
-pnpm test:web    # Build the site and run its browser tests
+pnpm build:web   # Build the Astro site
+pnpm test:web    # Build the Astro site and run its browser tests
 ```
