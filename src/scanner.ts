@@ -1,4 +1,3 @@
-import type { Browser, Page } from 'playwright';
 import {
   DEFAULT_CRAWL_MAX_PAGES,
   fetchSitemapUrls,
@@ -24,7 +23,67 @@ export {
 } from './layout.js';
 
 /** Minimal Playwright `Page` surface required by {@link scanPage}. */
-export type PlaywrightPage = Pick<Page, 'url' | 'viewportSize' | 'setViewportSize' | 'evaluate'>;
+export interface PlaywrightPage {
+  url(): string;
+  viewportSize(): { width: number; height: number } | null;
+  setViewportSize(viewportSize: { width: number; height: number }): Promise<void>;
+  evaluate<R, Arg>(pageFunction: (arg: Arg) => R | Promise<R>, arg: Arg): Promise<R>;
+  evaluate<R>(pageFunction: () => R | Promise<R>): Promise<R>;
+}
+
+interface PlaywrightResponse {
+  ok(): boolean;
+  status(): number;
+}
+
+interface PlaywrightBrowserPage extends PlaywrightPage {
+  goto(url: string, options?: { waitUntil?: 'load' }): Promise<PlaywrightResponse | null>;
+  waitForLoadState(state?: 'networkidle', options?: { timeout?: number }): Promise<void>;
+}
+
+interface PlaywrightBrowserContext {
+  newPage(): Promise<PlaywrightBrowserPage>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightBrowser {
+  newContext(options?: {
+    viewport?: { width: number; height: number };
+  }): Promise<PlaywrightBrowserContext>;
+  close(): Promise<void>;
+}
+
+interface PlaywrightModule {
+  readonly chromium: {
+    launch(options?: { headless?: boolean }): Promise<PlaywrightBrowser>;
+  };
+}
+
+const PLAYWRIGHT_SPECIFIER = 'playwright';
+
+const isMissingPlaywrightError = (error: unknown): boolean => {
+  if (!(error instanceof Error)) return false;
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code !== 'ERR_MODULE_NOT_FOUND' && code !== 'MODULE_NOT_FOUND') return false;
+  return (
+    error.message.includes(`'${PLAYWRIGHT_SPECIFIER}'`) ||
+    error.message.includes(`"${PLAYWRIGHT_SPECIFIER}"`)
+  );
+};
+
+const loadPlaywright = async (): Promise<PlaywrightModule> => {
+  try {
+    return (await import(/* @vite-ignore */ PLAYWRIGHT_SPECIFIER)) as PlaywrightModule;
+  } catch (error: unknown) {
+    if (isMissingPlaywrightError(error)) {
+      throw new Error(
+        'Playwright is required for scanSite() and the sizes-scanner CLI. Install it with: npm install --save-dev playwright && npx playwright install chromium',
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+};
 
 /** Configuration for scanning a Playwright page via {@link scanPage}. */
 export interface ScanPageOptions extends LayoutScanOptions {
@@ -405,7 +464,7 @@ export const scanPage = async (
 };
 
 const scanUrlInBrowser = async (
-  browser: Browser,
+  browser: PlaywrightBrowser,
   url: string,
   config: ResolvedPageConfig,
   {
@@ -484,7 +543,7 @@ export const scanSite = async (options: ScanOptions): Promise<ScanReport> => {
     throw new Error('No valid HTTP(S) URLs to scan');
   }
 
-  const { chromium } = await import('playwright');
+  const { chromium } = await loadPlaywright();
   const browser = await chromium.launch({ headless: true });
 
   try {

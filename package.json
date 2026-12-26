@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@10.13.1",
   "bin": {
-    "sizes-scanner": "./dist/cli.js"
+    "sizes-scanner": "dist/cli.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -25,7 +25,11 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": [
+    "./dist/cli.js"
   ],
   "scripts": {
     "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
@@ -50,7 +54,19 @@
     "lcp",
     "html"
   ],
+  "author": "Aaron Kessler",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jstask82/sizes-scanner.git"
+  },
+  "homepage": "https://jstask82.github.io/sizes-scanner/",
+  "bugs": {
+    "url": "https://github.com/jstask82/sizes-scanner/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22.12.0"
   },
@@ -58,12 +74,20 @@
     "@csstools/css-calc": "^3.4.4",
     "@csstools/css-parser-algorithms": "^4.0.3",
     "@csstools/css-tokenizer": "^4.0.3",
-    "@csstools/media-query-list-parser": "^5.0.3",
-    "playwright": "^1.65.1"
+    "@csstools/media-query-list-parser": "^5.0.3"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@tsconfig/strictest": "^2.0.9",
     "@types/node": "^24.19.2",
+    "playwright": "^1.65.1",
     "tsx": "^4.19.4",
     "typescript": "^6.0.3",
     "vitest": "^5.1.1"

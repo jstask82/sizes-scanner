@@ -2,7 +2,7 @@
 
 Playwright CLI tool and TypeScript library that measures images across viewports, detects layout breakpoints through adaptive sampling, and suggests an HTML `sizes` attribute and candidate widths for `srcset`. Run it with `--check` to fail CI on image audit issues.
 
-[Try the interactive playground](../) to see how the scanner catches inaccurate `sizes` attributes and suggests `srcset` widths for each image.
+[Try the interactive playground](https://jstask82.github.io/sizes-scanner/) to see how the scanner catches inaccurate `sizes` attributes and suggests `srcset` widths for each image.
 
 Writing and maintaining `sizes` attributes by hand is notoriously error-prone: forget to divide grid gaps by the column count, tweak a container's padding, or order `min-width` queries backwards, and browsers silently download images that are either blurry or twice as large as needed.
 
@@ -38,17 +38,23 @@ Requires Node.js 22.12 or later.
 
 ### Install in a project
 
-Once `sizes-scanner` is available from your npm registry, install it as a development dependency and install Playwright's Chromium browser:
+For build-time and unit-test utilities (`deriveWidthsFromSizes`, `deriveMaxWidthFromSizes`, `evaluateSizesAtViewport`, etc.), install only `sizes-scanner` — `playwright` is an optional peer dependency and not required:
 
 ```bash
 npm install --save-dev sizes-scanner
+```
+
+For the CLI (`sizes-scanner <url>`) or `scanSite()`, also install `playwright` and its Chromium browser:
+
+```bash
+npm install --save-dev sizes-scanner playwright
 npx playwright install chromium
 
 # Scan a running site and fail if issues are found
 npx sizes-scanner http://localhost:4321 --check
 ```
 
-For a Playwright test suite, also install `@playwright/test` and use the matcher shown below. The site to scan must be running and reachable when the command or test runs.
+For a Playwright test suite, install `@playwright/test` and use `sizesMatchers` from `sizes-scanner/playwright` as shown below. The site to scan must be running and reachable when the command or test runs.
 
 ### Run from the repository
 

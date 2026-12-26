@@ -20,9 +20,6 @@ importers:
       '@csstools/media-query-list-parser':
         specifier: ^5.0.3
         version: 5.0.3(@csstools/css-parser-algorithms@4.0.3(@csstools/css-tokenizer@4.0.3))(@csstools/css-tokenizer@4.0.3)
-      playwright:
-        specifier: ^1.65.1
-        version: 1.65.1
     devDependencies:
       '@tsconfig/strictest':
         specifier: ^2.0.9
@@ -30,6 +27,9 @@ importers:
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.4
+      playwright:
+        specifier: ^1.65.1
+        version: 1.65.1
       tsx:
         specifier: ^4.19.4
         version: 4.23.15
