@@ -1,6 +1,9 @@
 ---
 import Icon from './Icon.astro';
-import { exampleCss } from '../lib/example';
+import { defaultPictureFormatOrder, exampleCss, viewportRange } from '../lib/example';
+
+const selectorPresets = ['img', 'main img', 'picture img', '.image'] as const;
+const defaultFormatOrderText = defaultPictureFormatOrder.join(', ');
 ---
 
 <section class="config-panel" aria-labelledby="config-title">
@@ -19,7 +22,7 @@ import { exampleCss } from '../lib/example';
       <Icon name="reset" size={15} />
     </button>
   </div>
-  <form id="config" class="panel config-form">
+  <form id="config" class="panel config-form" novalidate>
     <fieldset class="field sizes-field">
       <legend>Output unit</legend>
       <div class="sizes-options">
@@ -44,56 +47,275 @@ import { exampleCss } from '../lib/example';
       <p class="option-reference">CLI <code>--densities</code> · API <code>densities</code> <span class="option-default">Default: 1x / 2x</span></p>
     </fieldset>
     <div>
-      <label class="setting-toggle">
-        <input type="checkbox" id="require-srcset" /> Flag missing <code>srcset</code>
+      <label class="setting-toggle" for="require-srcset">
+        <input type="checkbox" id="require-srcset" name="require-srcset" /> Flag missing <code>srcset</code>
       </label>
       <p class="option-reference">CLI <code>--require-srcset</code> · API <code>requireSrcset</code> <span class="option-default">Default: off</span></p>
     </div>
     <div>
-      <label class="setting-toggle">
-        <input type="checkbox" id="require-auto-fallback" /> Require <code>auto</code> fallback
+      <label class="setting-toggle" for="require-auto-fallback">
+        <input type="checkbox" id="require-auto-fallback" name="require-auto-fallback" /> Require <code>auto</code> fallback
       </label>
       <p class="option-reference">CLI <code>--require-auto-fallback</code> · API <code>requireAutoFallback</code> <span class="option-default">Default: off</span></p>
     </div>
+    <div class="field">
+      <label class="setting-toggle" for="check-picture-format-order">
+        <input type="checkbox" id="check-picture-format-order" name="check-picture-format-order" checked /> Check <code>&lt;picture&gt;</code> format order
+      </label>
+      <div class="input-stack" id="picture-format-order-group">
+        <label for="picture-format-order" class="sub-label">Preferred MIME order</label>
+        <input
+          type="text"
+          id="picture-format-order"
+          name="picture-format-order"
+          class="text-input"
+          value={defaultFormatOrderText}
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-describedby="picture-format-order-error picture-format-order-ref"
+        />
+        <p id="picture-format-order-error" class="field-error" aria-live="polite" hidden></p>
+      </div>
+      <p id="picture-format-order-ref" class="option-reference">
+        CLI <code>--picture-format-order</code> · <code>--no-picture-format-order</code> · API <code>pictureFormatOrder</code>
+        <span class="option-default">Default: {defaultPictureFormatOrder.join(',')}</span>
+      </p>
+    </div>
+
+    <details class="config-disclosure" id="scan-params">
+      <summary>
+        <span>Scan parameters</span>
+        <span class="disclosure-meta">
+          <span id="scan-params-badge" class="override-badge" hidden></span>
+          <Icon name="chevron" size={15} />
+        </span>
+      </summary>
+      <div class="disclosure-body">
+        <div class="field">
+          <label for="tolerance" class="field-label">Audit tolerance</label>
+          <div class="number-field number-field--full">
+            <input
+              type="number"
+              id="tolerance"
+              name="tolerance"
+              min="0"
+              max="2000"
+              step="0.5"
+              value="1"
+              aria-describedby="tolerance-error tolerance-ref"
+            />
+            <span>px</span>
+          </div>
+          <p id="tolerance-error" class="field-error" aria-live="polite" hidden></p>
+          <p id="tolerance-ref" class="option-reference">CLI <code>--tolerance</code> · API <code>tolerance</code> <span class="option-default">Default: 1px</span></p>
+        </div>
+
+        <fieldset class="field">
+          <legend>Viewport range</legend>
+          <div class="range-pair">
+            <div class="input-stack">
+              <label for="min-viewport" class="sub-label">Min</label>
+              <div class="number-field number-field--full">
+                <input
+                  type="number"
+                  id="min-viewport"
+                  name="min-viewport"
+                  min="100"
+                  max="4096"
+                  step="1"
+                  value={viewportRange.min}
+                  aria-describedby="viewport-range-error viewport-range-ref"
+                />
+                <span>px</span>
+              </div>
+            </div>
+            <div class="input-stack">
+              <label for="max-viewport" class="sub-label">Max</label>
+              <div class="number-field number-field--full">
+                <input
+                  type="number"
+                  id="max-viewport"
+                  name="max-viewport"
+                  min="100"
+                  max="4096"
+                  step="1"
+                  value={viewportRange.max}
+                  aria-describedby="viewport-range-error viewport-range-ref"
+                />
+                <span>px</span>
+              </div>
+            </div>
+          </div>
+          <p id="viewport-range-error" class="field-error" aria-live="polite" hidden></p>
+          <p id="viewport-range-ref" class="option-reference">
+            CLI <code>--min-viewport</code> · <code>--max-viewport</code> · API <code>minViewport</code> / <code>maxViewport</code>
+            <span class="option-default">Default: {viewportRange.min}–{viewportRange.max}px</span>
+          </p>
+        </fieldset>
+
+        <div class="field">
+          <label for="selector" class="field-label">Image selector</label>
+          <input
+            type="text"
+            id="selector"
+            name="selector"
+            class="text-input"
+            value="img"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            aria-describedby="selector-error selector-ref"
+          />
+          <div class="preset-chips" role="group" aria-label="Selector presets">
+            {selectorPresets.map((preset) => (
+              <button type="button" class="preset-chip" data-selector-preset={preset} aria-pressed={preset === 'img'}>
+                <code>{preset}</code>
+              </button>
+            ))}
+          </div>
+          <p id="selector-error" class="field-error" aria-live="polite" hidden></p>
+          <p id="selector-ref" class="option-reference">CLI <code>--selector</code> · API <code>selector</code> <span class="option-default">Default: img</span></p>
+        </div>
+
+        <div class="field">
+          <label for="root-font-size" class="field-label">Root font size</label>
+          <div class="number-field number-field--full">
+            <input
+              type="number"
+              id="root-font-size"
+              name="root-font-size"
+              min="8"
+              max="64"
+              step="1"
+              value="16"
+              aria-describedby="root-font-size-error root-font-size-ref"
+            />
+            <span>px</span>
+          </div>
+          <p id="root-font-size-error" class="field-error" aria-live="polite" hidden></p>
+          <p id="root-font-size-ref" class="option-reference">CLI <code>--root-font-size</code> · API <code>rootFontSize</code> <span class="option-default">Default: 16px</span></p>
+        </div>
+
+        <div class="field">
+          <label for="extra-viewports" class="field-label">Extra viewports</label>
+          <input
+            type="text"
+            id="extra-viewports"
+            name="extra-viewports"
+            class="text-input"
+            value=""
+            placeholder="374, 375"
+            inputmode="numeric"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            aria-describedby="extra-viewports-error extra-viewports-ref"
+          />
+          <p id="extra-viewports-error" class="field-error" aria-live="polite" hidden></p>
+          <p id="extra-viewports-ref" class="option-reference">API <code>extraViewports</code> <span class="option-default">Default: none</span></p>
+        </div>
+      </div>
+    </details>
+
+    <div class="config-divider"><span>Example markup</span></div>
+
+    <fieldset class="field sizes-field" id="logo-srcset" aria-describedby="logo-srcset-description">
+      <legend>
+        Logo <code>srcset</code> attribute
+      </legend>
+      <div class="sizes-options">
+        <label>
+          <input type="radio" name="logo-srcset-mode" value="none" checked />
+          <span>None</span>
+        </label>
+        <label>
+          <input type="radio" name="logo-srcset-mode" value="density" />
+          <span>1x / 2x</span>
+        </label>
+      </div>
+      <p id="logo-srcset-description" class="field-help"></p>
+    </fieldset>
+
     <fieldset class="field sizes-field" id="sizes" aria-describedby="sizes-description">
       <legend>
         Hero <code>sizes</code> attribute
       </legend>
-      <div class="sizes-options">
-        {['auto', 'valid', 'invalid'].map((value) => (
+      <div class="sizes-options sizes-options--wrap">
+        {[
+          { value: 'auto', label: 'Auto' },
+          { value: 'valid', label: 'Valid' },
+          { value: 'drift', label: 'Drift' },
+          { value: 'unreachable', label: 'Unreachable' },
+          { value: 'missing', label: 'Missing' },
+        ].map(({ value, label }) => (
           <label>
             <input type="radio" name="sizes-mode" value={value} checked={value === 'valid'} />
-            <span>{value === 'auto' ? 'Auto' : value === 'valid' ? 'Valid' : 'Invalid'}</span>
+            <span>{label}</span>
           </label>
         ))}
       </div>
-      <pre class="sizes-value"><code id="sizes-value"></code></pre>
+      <pre class="sizes-value" tabindex="0"><code id="sizes-value"></code></pre>
       <p id="sizes-description" class="field-help"></p>
     </fieldset>
+
+    <fieldset class="field sizes-field" id="card-picture" aria-describedby="card-picture-description">
+      <legend>
+        Card <code>&lt;picture&gt;</code> sources
+      </legend>
+      <div class="sizes-options sizes-options--wrap">
+        {[
+          { value: 'avif-first', label: 'AVIF, WebP' },
+          { value: 'webp-first', label: 'WebP, AVIF' },
+          { value: 'mismatched-sizes', label: 'Mismatched sizes' },
+        ].map(({ value, label }) => (
+          <label>
+            <input type="radio" name="card-picture-mode" value={value} checked={value === 'avif-first'} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+      <p id="card-picture-description" class="field-help"></p>
+    </fieldset>
+
     <fieldset class="field sizes-field" id="card-sizes" aria-describedby="card-sizes-description">
       <legend>
         Card <code>sizes</code> attribute
       </legend>
-      <div class="sizes-options">
-        {['auto', 'valid', 'invalid'].map((value) => (
+      <div class="sizes-options sizes-options--wrap">
+        {[
+          { value: 'auto', label: 'Auto' },
+          { value: 'valid', label: 'Valid' },
+          { value: 'drift', label: 'Drift' },
+          { value: 'unreachable', label: 'Unreachable' },
+          { value: 'invalid', label: 'Invalid' },
+          { value: 'missing', label: 'Missing' },
+        ].map(({ value, label }) => (
           <label>
             <input type="radio" name="card-sizes-mode" value={value} checked={value === 'valid'} />
-            <span>{value === 'auto' ? 'Auto' : value === 'valid' ? 'Valid' : 'Invalid'}</span>
+            <span>{label}</span>
           </label>
         ))}
       </div>
-      <pre class="sizes-value"><code id="card-sizes-value"></code></pre>
+      <pre class="sizes-value" tabindex="0"><code id="card-sizes-value"></code></pre>
       <p id="card-sizes-description" class="field-help"></p>
     </fieldset>
+
     <fieldset class="field sizes-field" id="card-fallback" hidden>
       <legend>Card <code>auto</code> fallback</legend>
-      <div class="sizes-options">
-        {['none', 'valid', 'invalid'].map((value) => (
-          <label><input type="radio" name="card-fallback" value={value} checked={value === 'none'} /><span>{value === 'none' ? 'None' : value === 'valid' ? 'Valid' : 'Invalid'}</span></label>
+      <div class="sizes-options sizes-options--wrap">
+        {[
+          { value: 'none', label: 'None' },
+          { value: 'valid', label: 'Valid' },
+          { value: 'drift', label: 'Drift' },
+          { value: 'invalid', label: 'Invalid' },
+        ].map(({ value, label }) => (
+          <label><input type="radio" name="card-fallback" value={value} checked={value === 'none'} /><span>{label}</span></label>
         ))}
       </div>
       <p class="field-help">Used when the browser cannot resolve <code>auto</code>.</p>
     </fieldset>
+
     <div class="field">
       <div class="field-heading">
         <h3 class="field-title" id="layout-css-label">
@@ -103,7 +325,9 @@ import { exampleCss } from '../lib/example';
       </div>
       <pre
         class="layout-html"
+        role="region"
         aria-labelledby="layout-css-label"
+        tabindex="0"
       ><code id="layout-css">{exampleCss}</code></pre>
     </div>
     <div class="field">
@@ -115,7 +339,9 @@ import { exampleCss } from '../lib/example';
       </div>
       <pre
         class="layout-html"
+        role="region"
         aria-labelledby="layout-html-label"
+        tabindex="0"
       ><code id="layout-html"></code></pre>
     </div>
   </form>
