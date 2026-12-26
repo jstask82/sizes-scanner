@@ -1,5 +1,6 @@
 ---
 import Page from '../layouts/Page.astro';
+import Icon from '../components/Icon.astro';
 import { Content, getHeadings } from '../../../../README.md';
 
 const headings = getHeadings().filter((heading) => heading.depth === 2);
@@ -9,21 +10,109 @@ const headings = getHeadings().filter((heading) => heading.depth === 2);
     <div><h1>Documentation<span>.</span></h1><p>Installation, examples, and reference for sizes-scanner.</p></div>
   </header>
   <div class="docs-layout">
-    <nav class="docs-nav panel" aria-label="On this page">
-      {headings.map((heading) => <a href={`#${heading.slug}`}>{heading.text}</a>)}
+    <nav class="docs-nav panel" aria-labelledby="docs-nav-title">
+      <div class="docs-nav-header">
+        <h2 id="docs-nav-title"><Icon name="list" size={16} />On this page</h2>
+      </div>
+      <ul class="docs-nav-list">
+        {headings.map((heading) => (
+          <li><a href={`#${heading.slug}`}>{heading.text}</a></li>
+        ))}
+      </ul>
     </nav>
     <article class="docs-body panel"><Content /></article>
   </div>
 </Page>
+<script>
+  import '../scripts/docs-nav';
+</script>
 <style>
-  .docs-layout { display: grid; grid-template-columns: minmax(12rem, .85fr) minmax(0, 3fr); align-items: start; gap: 1.2rem; }
-  .docs-nav { padding: .55rem; position: sticky; top: 1rem; }
-  .docs-nav a { display: block; border-radius: 4px; padding: .7rem .6rem; text-decoration: none; color: var(--muted); font-size: .9rem; }
-  .docs-nav a:hover { color: var(--text); background: #253024; }
-  .docs-body { min-width: 0; padding: 1.7rem clamp(1.2rem, 3vw, 2.5rem); }
+  .docs-layout { display: grid; grid-template-columns: minmax(14rem, .92fr) minmax(0, 3fr); align-items: start; gap: 1.2rem; }
+  .docs-nav {
+    position: sticky;
+    top: 1rem;
+    max-block-size: calc(100dvh - 2rem);
+    display: flex;
+    flex-direction: column;
+    border-color: #3a4440;
+    scroll-target-group: auto;
+  }
+  .docs-nav-header {
+    flex: none;
+    padding: .78rem 1rem;
+    background: #141818;
+    border-bottom: 1px solid var(--line);
+  }
+  .docs-nav-header h2 {
+    font-size: .95rem;
+    gap: .55rem;
+    color: var(--text);
+  }
+  .docs-nav-header h2 > :global(svg) {
+    color: var(--lime);
+  }
+  .docs-nav-list {
+    --scrollbar-thumb: #6e7b74;
+    --scrollbar-track: var(--panel);
+    list-style: none;
+    margin: 0;
+    padding: .55rem;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+  .docs-nav a {
+    display: block;
+    padding: .6rem .8rem;
+    border-radius: 0 6px 6px 0;
+    border-inline-start: 2px solid #353f3c;
+    color: #ced7d1;
+    font-size: .9rem;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+    text-underline-offset: .25em;
+    text-decoration-skip-ink: auto;
+    transition:
+      background-color .15s,
+      color .15s,
+      border-color .15s;
+  }
+  .docs-nav a:hover,
+  .docs-nav a:focus-visible {
+    color: var(--text);
+    background: #222b23;
+    border-inline-start-color: #6b8558;
+    text-decoration-line: underline;
+    text-decoration-color: #9ab386;
+    text-decoration-thickness: 1.5px;
+  }
+  .docs-nav a:is(:target-current, .target-current) {
+    color: var(--lime);
+    background: #222d23;
+    border-inline-start-color: var(--lime);
+    font-weight: 700;
+    text-decoration-line: underline;
+    text-decoration-color: var(--lime);
+    text-decoration-thickness: 2px;
+  }
+  .docs-nav a:is(:target-current, .target-current):hover,
+  .docs-nav a:is(:target-current, .target-current):focus-visible {
+    color: var(--lime);
+    background: #273528;
+    border-inline-start-color: var(--lime);
+    text-decoration-line: underline;
+    text-decoration-color: var(--lime);
+    text-decoration-thickness: 2px;
+  }
+  .docs-body { min-width: 0; overflow: clip; padding: 1.7rem clamp(1.2rem, 3vw, 2.5rem); }
   .docs-body :global(h1) { font-size: 1.7rem; }
-  .docs-body :global(h2) { display: block; font-size: 1.4rem; margin-top: 2.5rem; scroll-margin-top: 1rem; }
-  .docs-body :global(h3) { font-size: 1.1rem; margin-top: 1.8rem; scroll-margin-top: 1rem; }
+  .docs-body :global(h2) { display: block; font-size: 1.4rem; margin-top: 2.5rem; scroll-margin-top: 1.25rem; }
+  .docs-body :global(h3) { font-size: 1.1rem; margin-top: 1.8rem; scroll-margin-top: 1.25rem; }
   .docs-body :global(p), .docs-body :global(li) { color: var(--muted); line-height: 1.65; overflow-wrap: anywhere; }
   .docs-body :global(p), .docs-body :global(ul), .docs-body :global(ol) { margin-top: .85rem; }
   .docs-body :global(ul), .docs-body :global(ol) { padding-left: 1.4rem; }
@@ -33,8 +122,54 @@ const headings = getHeadings().filter((heading) => heading.depth === 2);
   .docs-body :global(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin-top: 1rem; font-size: .9rem; }
   .docs-body :global(th), .docs-body :global(td) { padding: .6rem; border: 1px solid var(--line); text-align: left; vertical-align: top; line-height: 1.5; }
   .docs-body :global(td) { color: var(--muted); }
+  @media (pointer: coarse) {
+    .docs-nav a {
+      padding-block: .72rem;
+    }
+  }
   @media (max-width: 750px) {
     .docs-layout { grid-template-columns: minmax(0, 1fr); }
-    .docs-nav { position: static; display: flex; flex-wrap: wrap; }
+    .docs-nav { position: static; max-block-size: none; }
+    .docs-nav-list {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: .45rem;
+      padding: .75rem;
+      overflow: visible;
+    }
+    .docs-nav-list li {
+      max-inline-size: 100%;
+    }
+    .docs-nav a {
+      padding: .48rem .72rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--field);
+    }
+    .docs-nav a:hover,
+    .docs-nav a:focus-visible {
+      border-color: #5d7352;
+      background: #222b23;
+    }
+    .docs-nav a:is(:target-current, .target-current) {
+      border-color: #5b7849;
+      background: #222d23;
+    }
+    .docs-nav a:is(:target-current, .target-current):hover,
+    .docs-nav a:is(:target-current, .target-current):focus-visible {
+      border-color: var(--lime);
+      background: #273528;
+    }
+  }
+  @media (forced-colors: active) {
+    .docs-nav a:is(:target-current, .target-current) {
+      border-inline-start-color: Highlight;
+      text-decoration-color: currentColor;
+    }
+    @media (max-width: 750px) {
+      .docs-nav a:is(:target-current, .target-current) {
+        border-color: Highlight;
+      }
+    }
   }
 </style>
