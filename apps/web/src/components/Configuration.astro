@@ -1,28 +1,41 @@
 ---
 import Icon from './Icon.astro';
-import { defaultPictureFormatOrder, exampleCss, viewportRange } from '../lib/example';
+import { defaultPictureFormatOrder, viewportRange } from '../lib/example';
 
 const selectorPresets = ['img', 'main img', 'picture img', '.image'] as const;
 const defaultFormatOrderText = defaultPictureFormatOrder.join(', ');
 ---
 
-<section class="config-panel" aria-labelledby="config-title">
-  <div class="panel-heading section-heading">
-    <h2 id="config-title">
-      <Icon name="sliders" />
-      Settings
-    </h2>
-    <button
-      class="icon-button"
-      type="button"
-      id="reset"
-      title="Reset settings"
-      aria-label="Reset settings"
-    >
-      <Icon name="reset" size={15} />
-    </button>
-  </div>
-  <form id="config" class="panel config-form" novalidate>
+<section id="settings-drawer" class="config-panel" popover="manual" aria-labelledby="config-title">
+  <div class="settings-drawer-scroller">
+    <div class="settings-drawer-sheet">
+      <div class="panel-heading section-heading">
+        <h2 id="config-title">
+          <Icon name="sliders" />
+          Settings
+        </h2>
+        <div class="config-heading-actions">
+          <button
+            class="icon-button"
+            type="button"
+            id="reset"
+            title="Reset settings"
+            aria-label="Reset settings"
+          >
+            <Icon name="reset" size={15} />
+          </button>
+          <button
+            class="icon-button settings-close-button"
+            type="button"
+            id="settings-close"
+            title="Close settings"
+            aria-label="Close settings"
+          >
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      </div>
+      <form id="config" class="panel config-form" novalidate>
     <fieldset class="field sizes-field">
       <legend>Output unit</legend>
       <div class="sizes-options">
@@ -315,34 +328,7 @@ const defaultFormatOrderText = defaultPictureFormatOrder.join(', ');
       </div>
       <p class="field-help">Used when the browser cannot resolve <code>auto</code>.</p>
     </fieldset>
-
-    <div class="field">
-      <div class="field-heading">
-        <h3 class="field-title" id="layout-css-label">
-          Layout CSS
-        </h3>
-        <span class="field-meta">CSS</span>
-      </div>
-      <pre
-        class="layout-html"
-        role="region"
-        aria-labelledby="layout-css-label"
-        tabindex="0"
-      ><code id="layout-css">{exampleCss}</code></pre>
+      </form>
     </div>
-    <div class="field">
-      <div class="field-heading">
-        <h3 class="field-title" id="layout-html-label">
-          Component HTML
-        </h3>
-        <span class="field-meta">HTML</span>
-      </div>
-      <pre
-        class="layout-html"
-        role="region"
-        aria-labelledby="layout-html-label"
-        tabindex="0"
-      ><code id="layout-html"></code></pre>
-    </div>
-  </form>
+  </div>
 </section>

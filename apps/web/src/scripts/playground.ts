@@ -48,8 +48,33 @@ async function startPlayground() {
   const slider = byId<HTMLInputElement>('viewport');
   const number = byId<HTMLInputElement>('viewport-number');
   const devices = document.querySelectorAll<HTMLButtonElement>('[data-viewport]');
+  const previewTablist = document.querySelector<HTMLElement>('.preview-tabs');
+  const previewTabs = [...document.querySelectorAll<HTMLButtonElement>('[data-preview-tab]')];
+  type PreviewTab = 'view' | 'html' | 'css';
+  const previewPanels: Record<PreviewTab, HTMLElement> = {
+    view: byId('preview-panel-view'),
+    html: byId('preview-panel-html'),
+    css: byId('preview-panel-css'),
+  };
   const sizes = byId('sizes');
   const form = byId<HTMLFormElement>('config');
+  const settingsDrawer = byId('settings-drawer');
+  const settingsScroller = settingsDrawer.querySelector<HTMLElement>('.settings-drawer-scroller');
+  const settingsSheet = settingsDrawer.querySelector<HTMLElement>('.settings-drawer-sheet');
+  const settingsOpenBtn = byId<HTMLButtonElement>('settings-toggle');
+  const settingsCloseBtn = byId<HTMLButtonElement>('settings-close');
+  const narrowSidebarQuery = window.matchMedia('(max-width: 920px)');
+  const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const drawerInertTargets = [
+    document.querySelector<HTMLElement>('.skip-link'),
+    document.querySelector<HTMLElement>('.topbar'),
+    document.querySelector<HTMLElement>('.page-intro'),
+    document.querySelector<HTMLElement>('.workspace-main'),
+    document.querySelector<HTMLElement>('.settings-rail'),
+    document.querySelector<HTMLElement>('.footer'),
+  ].filter((element): element is HTMLElement => element !== null);
+  type DrawerState = 'closed' | 'opening' | 'open' | 'closing';
+  let drawerState: DrawerState = 'closed';
   const checkFormatOrderInput = byId<HTMLInputElement>('check-picture-format-order');
   const formatOrderInput = byId<HTMLInputElement>('picture-format-order');
   const toleranceInput = byId<HTMLInputElement>('tolerance');
@@ -98,6 +123,81 @@ async function startPlayground() {
     return kind === 'hero' ? exampleSizes : cardSizes;
   }
 
+  function setBackgroundInert(inert: boolean) {
+    for (const element of drawerInertTargets) {
+      element.inert = inert;
+    }
+  }
+
+  function finishCloseSettingsDrawer(restoreFocus = true) {
+    if (drawerState === 'closed') return;
+    drawerState = 'closed';
+    if (settingsDrawer.matches(':popover-open')) {
+      settingsDrawer.hidePopover();
+    }
+    setBackgroundInert(false);
+    settingsDrawer.removeAttribute('aria-modal');
+    settingsOpenBtn.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && narrowSidebarQuery.matches) {
+      settingsOpenBtn.focus();
+    }
+  }
+
+  async function openSettingsDrawer() {
+    if (!narrowSidebarQuery.matches || !settingsScroller || drawerState !== 'closed') return;
+    drawerState = 'opening';
+    settingsDrawer.showPopover();
+    setBackgroundInert(true);
+    settingsDrawer.setAttribute('aria-modal', 'true');
+    settingsOpenBtn.setAttribute('aria-expanded', 'true');
+    settingsCloseBtn.focus({ preventScroll: true });
+    settingsScroller.scrollTo({ left: 0, behavior: 'instant' });
+    if (!reducedMotionQuery.matches) {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      if (drawerState !== 'opening') return;
+    }
+    settingsScroller.scrollTo({ left: settingsScroller.scrollWidth, behavior: 'auto' });
+  }
+
+  function closeSettingsDrawer() {
+    if (!settingsScroller || drawerState === 'closed') return;
+    if (drawerState === 'opening' || settingsScroller.scrollLeft <= 1) {
+      finishCloseSettingsDrawer();
+      return;
+    }
+    drawerState = 'closing';
+    settingsScroller.scrollTo({ left: 0, behavior: 'auto' });
+  }
+
+  function syncSettingsDrawerMode() {
+    if (narrowSidebarQuery.matches) {
+      settingsDrawer.setAttribute('role', 'dialog');
+    } else {
+      finishCloseSettingsDrawer(false);
+      settingsDrawer.removeAttribute('role');
+    }
+  }
+
+  function selectPreviewTab(tabKey: PreviewTab) {
+    for (const tab of previewTabs) {
+      const selected = tab.dataset.previewTab === tabKey;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected) {
+        tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+    for (const [key, panel] of Object.entries(previewPanels) as [PreviewTab, HTMLElement][]) {
+      if (key === tabKey) panel.removeAttribute('hidden');
+      else panel.setAttribute('hidden', 'until-found');
+    }
+    if (tabKey === 'view') {
+      updateViewport(slider.valueAsNumber);
+    }
+  }
+
   function updateViewport(value: number) {
     const viewport = Math.max(viewportRange.min, Math.min(Math.round(value), viewportRange.max));
     slider.value = number.value = String(viewport);
@@ -113,6 +213,7 @@ async function startPlayground() {
     const canvasStyle = getComputedStyle(canvas);
     const availableWidth =
       canvas.clientWidth - parseFloat(canvasStyle.paddingLeft) - parseFloat(canvasStyle.paddingRight);
+    if (availableWidth <= 0) return;
     const scale = Math.min(1, availableWidth / viewport);
     const contentHeight = preview.getContentHeight();
     const scaledHeight = Math.ceil(contentHeight * scale);
@@ -428,6 +529,82 @@ async function startPlayground() {
   );
   for (const device of devices)
     device.addEventListener('click', () => updateViewport(Number(device.dataset.viewport)));
+
+  for (const tab of previewTabs) {
+    tab.addEventListener('click', () => {
+      const key = tab.dataset.previewTab;
+      if (key === 'view' || key === 'html' || key === 'css') {
+        selectPreviewTab(key);
+      }
+    });
+  }
+  previewTablist?.addEventListener('keydown', (event) => {
+    const current = previewTabs.indexOf(document.activeElement as HTMLButtonElement);
+    if (current === -1) return;
+    let next = current;
+    if (event.key === 'ArrowRight') next = (current + 1) % previewTabs.length;
+    else if (event.key === 'ArrowLeft') next = (current - 1 + previewTabs.length) % previewTabs.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = previewTabs.length - 1;
+    else return;
+    event.preventDefault();
+    previewTabs[next]?.focus();
+  });
+  byId('preview-panels').addEventListener('beforematch', (event) => {
+    const panel = (event.target as Element | null)?.closest<HTMLElement>('[role="tabpanel"]');
+    if (!panel) return;
+    const match = (Object.entries(previewPanels) as [PreviewTab, HTMLElement][]).find(
+      ([, candidate]) => candidate === panel,
+    );
+    if (match) selectPreviewTab(match[0]);
+  });
+
+  if (settingsScroller && settingsSheet) {
+    const drawerObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) return;
+        if (entry.intersectionRatio >= 0.95 && drawerState === 'opening') {
+          drawerState = 'open';
+        } else if (entry.intersectionRatio < 0.01 && (drawerState === 'open' || drawerState === 'closing')) {
+          finishCloseSettingsDrawer();
+        }
+      },
+      { root: settingsDrawer, threshold: [0, 0.01, 0.95, 1] },
+    );
+    drawerObserver.observe(settingsSheet);
+
+    if (!CSS.supports('animation-timeline: scroll()')) {
+      settingsScroller.addEventListener(
+        'scroll',
+        () => {
+          const width = settingsSheet.offsetWidth;
+          if (width <= 0) return;
+          const ratio = Math.min(1, Math.max(0, settingsScroller.scrollLeft / width));
+          settingsDrawer.style.setProperty('--drawer-backdrop', String(ratio));
+        },
+        { passive: true },
+      );
+    }
+
+    settingsOpenBtn.addEventListener('click', () => {
+      void openSettingsDrawer();
+    });
+    settingsCloseBtn.addEventListener('click', closeSettingsDrawer);
+    settingsDrawer.addEventListener('click', (event) => {
+      if (drawerState !== 'closed' && !settingsSheet.contains(event.target as Node)) {
+        closeSettingsDrawer();
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && drawerState !== 'closed') {
+        event.preventDefault();
+        closeSettingsDrawer();
+      }
+    });
+    narrowSidebarQuery.addEventListener('change', syncSettingsDrawerMode);
+    syncSettingsDrawerMode();
+  }
 
   for (const input of form.querySelectorAll<HTMLInputElement>(
     '[name="unit"], [name="densities"], [name="sizes-mode"], [name="card-sizes-mode"], [name="card-fallback"], [name="logo-srcset-mode"], [name="card-picture-mode"], #require-srcset, #require-auto-fallback, #check-picture-format-order',

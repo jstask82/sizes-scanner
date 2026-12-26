@@ -1,5 +1,6 @@
 ---
 import Page from '../layouts/Page.astro';
+import Icon from '../components/Icon.astro';
 import LayoutPreview from '../components/LayoutPreview.astro';
 import Configuration from '../components/Configuration.astro';
 import ScanResults from '../components/ScanResults.astro';
@@ -11,10 +12,24 @@ import '../styles/playground.css';
   </header>
   <noscript>Enable JavaScript to measure a layout. You can also read the documentation with JavaScript turned off.</noscript>
   <div class="workspace">
-    <LayoutPreview />
+    <div class="workspace-main">
+      <LayoutPreview />
+      <ScanResults />
+    </div>
+    <aside class="settings-rail" aria-label="Settings sidebar">
+      <button
+        type="button"
+        id="settings-toggle"
+        class="settings-rail-button panel"
+        aria-expanded="false"
+        aria-controls="settings-drawer"
+      >
+        <Icon name="sliders" size={16} />
+        <span class="settings-rail-label">Settings</span>
+      </button>
+    </aside>
     <Configuration />
   </div>
-  <ScanResults />
   <div id="measurement-host" aria-hidden="true" inert></div>
 </Page>
 <script>

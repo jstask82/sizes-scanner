@@ -1,5 +1,5 @@
 ---
-import { cardSizes, exampleSizes, viewportRange } from '../lib/example';
+import { cardSizes, exampleCss, exampleSizes, viewportRange } from '../lib/example';
 import Icon from './Icon.astro';
 
 const { min, max, initial } = viewportRange;
@@ -20,19 +20,13 @@ const devices = [
 <section class="preview-panel" aria-labelledby="preview-title">
   <div class="panel-heading section-heading">
     <h2 id="preview-title"><Icon name="desktop" />Preview</h2>
-    <div class="device-switch" role="group" aria-label="Viewport presets">
-      {devices.map(({label, icon, width}) => (
-        <button type="button" data-viewport={width} aria-label={label + ', ' + width + ' pixels'} title={label + ' · ' + width + ' px'} aria-pressed={width === initial}>
-          <Icon name={icon} size={16}/>
-        </button>
-      ))}
+    <div class="preview-tabs" role="tablist" aria-label="Example view">
+      <button type="button" role="tab" id="preview-tab-view" data-preview-tab="view" aria-selected="true" tabindex="0">Layout</button>
+      <button type="button" role="tab" id="preview-tab-html" data-preview-tab="html" aria-selected="false" tabindex="-1">HTML</button>
+      <button type="button" role="tab" id="preview-tab-css" data-preview-tab="css" aria-selected="false" tabindex="-1">CSS</button>
     </div>
   </div>
   <div class="panel preview-content">
-  <div class="stage">
-    <div id="preview-canvas">
-      <div id="preview-frame-host"></div>
-    </div>
     <template id="example-layout">
       <header class="example-header">
         <span class="example-brand"><img class="example-logo" data-src={`${base}/images/alpine-pixel-logo.png`} data-density-srcset={logoDensitySrcset} width="112" height="112" alt="" />ALMOST OUTDOORS</span>
@@ -56,14 +50,59 @@ const devices = [
         </section>
       </main>
     </template>
-  </div>
-  <div class="viewport-controls">
-    <div class="field-heading">
-      <label for="viewport"><Icon name="ruler" size={16}/>Viewport width</label>
-      <div class="number-field"><input id="viewport-number" type="number" aria-label="Viewport width in pixels" min={min} max={max} value={initial}/><span>px</span></div>
+    <div id="preview-panels" class="preview-panels">
+      <div id="preview-panel-view" role="tabpanel" aria-labelledby="preview-tab-view">
+        <div class="stage">
+          <div id="preview-canvas">
+            <div id="preview-frame-host"></div>
+          </div>
+        </div>
+        <div class="viewport-controls">
+          <div class="field-heading">
+            <label for="viewport"><Icon name="ruler" size={16}/>Viewport width</label>
+            <div class="viewport-tools">
+              <div class="device-switch" role="group" aria-label="Viewport presets">
+                {devices.map(({label, icon, width}) => (
+                  <button type="button" data-viewport={width} aria-label={label + ', ' + width + ' pixels'} title={label + ' · ' + width + ' px'} aria-pressed={width === initial}>
+                    <Icon name={icon} size={16}/>
+                  </button>
+                ))}
+              </div>
+              <div class="number-field"><input id="viewport-number" type="number" aria-label="Viewport width in pixels" min={min} max={max} value={initial}/><span>px</span></div>
+            </div>
+          </div>
+          <input id="viewport" type="range" min={min} max={max} value={initial} aria-valuetext={initial + ' pixels'} style={'--progress:' + ((initial - min) / (max - min) * 100) + '%'}/>
+          <div class="range-ends"><span>{min} px</span><span>{max} px</span></div>
+        </div>
+      </div>
+      <div id="preview-panel-html" role="tabpanel" aria-labelledby="preview-tab-html" hidden="until-found">
+        <div class="preview-code-panel">
+          <div class="preview-code-header">
+            <h3 class="field-title" id="layout-html-label">Component HTML</h3>
+            <span class="field-meta">HTML</span>
+          </div>
+          <pre
+            class="preview-code-block"
+            role="region"
+            aria-labelledby="layout-html-label"
+            tabindex="0"
+          ><code id="layout-html"></code></pre>
+        </div>
+      </div>
+      <div id="preview-panel-css" role="tabpanel" aria-labelledby="preview-tab-css" hidden="until-found">
+        <div class="preview-code-panel">
+          <div class="preview-code-header">
+            <h3 class="field-title" id="layout-css-label">Layout CSS</h3>
+            <span class="field-meta">CSS</span>
+          </div>
+          <pre
+            class="preview-code-block"
+            role="region"
+            aria-labelledby="layout-css-label"
+            tabindex="0"
+          ><code id="layout-css">{exampleCss}</code></pre>
+        </div>
+      </div>
     </div>
-    <input id="viewport" type="range" min={min} max={max} value={initial} aria-valuetext={initial + ' pixels'} style={'--progress:' + ((initial - min) / (max - min) * 100) + '%'}/>
-    <div class="range-ends"><span>{min} px</span><span>{max} px</span></div>
-  </div>
   </div>
 </section>

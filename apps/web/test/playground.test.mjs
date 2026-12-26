@@ -504,3 +504,169 @@ test('passes non-default browser rootFontSize into generated rem Astro snippets'
   assert.match(heroExample, /deriveWidthsFromSizes\(sizes, \{ rootFontSize: 20 \}\)/);
   assert.match(heroExample, /deriveMaxWidthFromSizes\(sizes, \{ rootFontSize: 20 \}\)/);
 });
+
+test('places results directly below preview next to a sticky settings sidebar and moves HTML/CSS into preview tabs', async (t) => {
+  const page = await openPlayground(t, 1280);
+
+  // Desktop 2-column layout: Results directly below Preview, sticky Settings on the right
+  const desktopGeometry = await page.evaluate(() => {
+    const preview = document.querySelector('.preview-panel').getBoundingClientRect();
+    const results = document.querySelector('#results').getBoundingClientRect();
+    const config = document.querySelector('.config-panel');
+    const configRect = config.getBoundingClientRect();
+    return {
+      previewBottom: preview.bottom,
+      previewLeft: preview.left,
+      resultsTop: results.top,
+      resultsLeft: results.left,
+      configLeft: configRect.left,
+      configPosition: getComputedStyle(config).position,
+    };
+  });
+  assert.ok(Math.abs(desktopGeometry.previewLeft - desktopGeometry.resultsLeft) < 2);
+  assert.ok(desktopGeometry.resultsTop - desktopGeometry.previewBottom >= 0);
+  assert.ok(desktopGeometry.resultsTop - desktopGeometry.previewBottom < 40);
+  assert.ok(desktopGeometry.configLeft > desktopGeometry.resultsLeft + 400);
+  assert.equal(desktopGeometry.configPosition, 'sticky');
+
+  // Sticky sidebar remains pinned in viewport while scrolling down through results
+  await page.evaluate(() => window.scrollTo(0, 900));
+  const stickyTop = await page.locator('.config-panel').evaluate((el) => el.getBoundingClientRect().top);
+  assert.ok(stickyTop >= 0 && stickyTop <= 32);
+
+  // Preview tabs: Layout | HTML | CSS with keyboard navigation and live HTML updates
+  const layoutTab = page.getByRole('tab', { name: 'Layout' });
+  const htmlTab = page.getByRole('tab', { name: 'HTML' });
+  const cssTab = page.getByRole('tab', { name: 'CSS' });
+  assert.equal(await layoutTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#preview-panel-html').getAttribute('hidden'), 'until-found');
+  assert.equal(await page.locator('#preview-panel-css').getAttribute('hidden'), 'until-found');
+
+  await htmlTab.click();
+  assert.equal(await htmlTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#preview-panel-html').getAttribute('hidden'), null);
+  assert.equal(await page.locator('#preview-panel-view').getAttribute('hidden'), 'until-found');
+  assert.match(await page.locator('#layout-html').textContent(), /<main class="layout">/);
+
+  await page.getByRole('group', { name: 'Hero sizes attribute' }).getByLabel('Drift', { exact: true }).check();
+  await page.locator('#layout-html').filter({ hasText: 'sizes="100vw"' }).waitFor();
+
+  await htmlTab.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.equal(await cssTab.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#preview-panel-css').getAttribute('hidden'), null);
+  assert.match(await page.locator('#layout-css').textContent(), /\.cards\s*\{/);
+
+  await layoutTab.click();
+  assert.equal(await layoutTab.getAttribute('aria-selected'), 'true');
+  const frameBox = await page.locator('#preview-frame-host').boundingBox();
+  assert.ok(frameBox && frameBox.width > 300 && frameBox.height > 200);
+
+  // Narrow desktop / tablet layout (768px): collapsed right sidebar rail opens settings as top-layer drawer
+  const tablet = await openPlayground(t, 768);
+  const tabletState = await tablet.evaluate(() => {
+    const preview = document.querySelector('.preview-panel').getBoundingClientRect();
+    const results = document.querySelector('#results').getBoundingClientRect();
+    const rail = document.querySelector('.settings-rail');
+    const railRect = rail.getBoundingClientRect();
+    const drawer = document.querySelector('#settings-drawer');
+    return {
+      previewBottom: preview.bottom,
+      resultsTop: results.top,
+      railLeft: railRect.left,
+      railWidth: railRect.width,
+      railPosition: getComputedStyle(rail).position,
+      drawerRole: drawer.getAttribute('role'),
+      drawerOpen: drawer.matches(':popover-open'),
+      noHorizontalOverflow: document.documentElement.scrollWidth === window.innerWidth,
+    };
+  });
+  assert.ok(tabletState.resultsTop >= tabletState.previewBottom);
+  assert.ok(tabletState.resultsTop - tabletState.previewBottom < 40);
+  assert.ok(tabletState.railLeft > 650 && tabletState.railWidth < 70);
+  assert.equal(tabletState.railPosition, 'sticky');
+  assert.equal(tabletState.drawerRole, 'dialog');
+  assert.equal(tabletState.drawerOpen, false);
+  assert.equal(tabletState.noHorizontalOverflow, true);
+
+  const tabletToggle = tablet.getByRole('button', { name: 'Settings', exact: true });
+  await tabletToggle.click();
+  await tablet.waitForFunction(() => document.querySelector('#settings-drawer')?.matches(':popover-open'));
+  assert.equal(await tabletToggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(await tablet.locator('#settings-drawer').getAttribute('aria-modal'), 'true');
+  assert.equal(await tablet.locator('.workspace-main').evaluate((el) => el.inert), true);
+
+  // Controls inside open drawer work and update results live
+  await tablet.getByRole('radio', { name: 'rem', exact: true }).check();
+  await tablet.locator('[data-suggested-sizes]').filter({ hasText: 'rem' }).first().waitFor();
+
+  // Close button dismisses drawer, restores inertness and focus
+  await tablet.getByRole('button', { name: 'Close settings' }).click();
+  await tablet.waitForFunction(() => !document.querySelector('#settings-drawer')?.matches(':popover-open'));
+  assert.equal(await tabletToggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await tablet.locator('.workspace-main').evaluate((el) => el.inert), false);
+  assert.equal(await tablet.evaluate(() => document.activeElement?.id), 'settings-toggle');
+
+  // Re-open and widen back to desktop: drawer closes cleanly and returns to always-visible sticky sidebar
+  await tabletToggle.click();
+  await tablet.waitForFunction(() => document.querySelector('#settings-drawer')?.matches(':popover-open'));
+  await tablet.setViewportSize({ width: 1280, height: 900 });
+  await tablet.waitForFunction(() => !document.querySelector('#settings-drawer')?.matches(':popover-open'));
+  assert.equal(await tablet.locator('#settings-drawer').getAttribute('role'), null);
+  assert.equal(await tablet.locator('.workspace-main').evaluate((el) => el.inert), false);
+  assert.equal(await tablet.locator('#settings-drawer').evaluate((el) => getComputedStyle(el).position), 'sticky');
+
+  // Mobile layout (390px): floating Settings button opens drawer, Escape closes it, no horizontal overflow
+  const mobile = await openPlayground(t, 390);
+  const mobileGeometry = await mobile.evaluate(() => {
+    const preview = document.querySelector('.preview-panel').getBoundingClientRect();
+    const results = document.querySelector('#results').getBoundingClientRect();
+    const rail = document.querySelector('.settings-rail');
+    return {
+      previewBottom: preview.bottom,
+      resultsTop: results.top,
+      railPosition: getComputedStyle(rail).position,
+      drawerOpen: document.querySelector('#settings-drawer').matches(':popover-open'),
+      noHorizontalOverflow: document.documentElement.scrollWidth === window.innerWidth,
+    };
+  });
+  assert.ok(mobileGeometry.resultsTop >= mobileGeometry.previewBottom);
+  assert.ok(mobileGeometry.resultsTop - mobileGeometry.previewBottom < 40);
+  assert.equal(mobileGeometry.railPosition, 'fixed');
+  assert.equal(mobileGeometry.drawerOpen, false);
+  assert.equal(mobileGeometry.noHorizontalOverflow, true);
+
+  await mobile.getByRole('button', { name: 'Settings', exact: true }).click();
+  await mobile.waitForFunction(() => document.querySelector('#settings-drawer')?.matches(':popover-open'));
+  await mobile.keyboard.press('Escape');
+  await mobile.waitForFunction(() => !document.querySelector('#settings-drawer')?.matches(':popover-open'));
+  assert.equal(await mobile.locator('.workspace-main').evaluate((el) => el.inert), false);
+
+  // Preview tabs and code views never overflow horizontally or vertically, down to 320px
+  for (const width of [1280, 768, 390, 320]) {
+    const narrow = await openPlayground(t, width);
+    for (const tabName of ['Layout', 'HTML', 'CSS']) {
+      const tab = narrow.getByRole('tab', { name: tabName });
+      await tab.click();
+      await tab.focus();
+      const overflow = await narrow.evaluate(() => {
+        const tabs = document.querySelector('.preview-tabs');
+        const heading = document.querySelector('.preview-panel > .panel-heading');
+        const activeCode = document.querySelector('#preview-panels [role="tabpanel"]:not([hidden]) .preview-code-block');
+        return {
+          tabsX: tabs.scrollWidth - tabs.clientWidth,
+          tabsY: tabs.scrollHeight - tabs.clientHeight,
+          headingX: heading.scrollWidth - heading.clientWidth,
+          codeX: activeCode ? activeCode.scrollWidth - activeCode.clientWidth : 0,
+          pageX: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      assert.equal(overflow.tabsX, 0, `preview tabs horizontal overflow at ${width}px (${tabName})`);
+      assert.equal(overflow.tabsY, 0, `preview tabs vertical overflow at ${width}px (${tabName})`);
+      assert.equal(overflow.headingX, 0, `preview heading overflow at ${width}px (${tabName})`);
+      assert.equal(overflow.codeX, 0, `preview code horizontal overflow at ${width}px (${tabName})`);
+      assert.equal(overflow.pageX, 0, `page horizontal overflow at ${width}px (${tabName})`);
+    }
+  }
+});
