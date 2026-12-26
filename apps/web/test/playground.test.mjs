@@ -268,14 +268,41 @@ test('supports tolerance, viewport range, selector, rootFontSize, and extraViewp
   await hero.locator('[data-suggested-sizes]').filter({ hasText: '48rem' }).waitFor();
   assert.match(await hero.locator('[data-astro-example]').textContent(), /rootFontSize: 20/);
 
-  // Extra viewports are included in the scan sweep
+  // Extra viewports validate against the active viewport range and are included in the scan sweep
   await page.getByLabel('Min', { exact: true }).fill('320');
   await page.getByLabel('Max', { exact: true }).fill('1920');
   await page.getByLabel('Root font size').fill('16');
   await page.getByRole('radio', { name: 'px', exact: true }).check();
   await page.getByLabel('Flag missing srcset').uncheck();
   await hero.locator('[data-viewport-count]').filter({ hasText: String(initialViewports) }).waitFor();
-  await page.getByLabel('Extra viewports').fill('1111, 1333');
+
+  const extraInput = page.getByLabel('Extra viewports');
+  const extraError = page.locator('#extra-viewports-error');
+  await extraInput.fill('2048');
+  await extraInput.blur();
+  assert.equal(await extraInput.getAttribute('aria-invalid'), 'true');
+  assert.equal(
+    await extraError.textContent(),
+    'Enter comma-separated whole pixel widths within the viewport range (320–1920 px).',
+  );
+
+  // Widening the viewport range resolves the extra-viewport error; narrowing re-flags it
+  await page.getByLabel('Max', { exact: true }).fill('2560');
+  await page.getByLabel('Max', { exact: true }).blur();
+  assert.equal(await extraInput.getAttribute('aria-invalid'), null);
+  assert.equal(await extraError.isHidden(), true);
+
+  await page.getByLabel('Max', { exact: true }).fill('1920');
+  await page.getByLabel('Max', { exact: true }).blur();
+  assert.equal(await extraInput.getAttribute('aria-invalid'), 'true');
+  assert.equal(
+    await extraError.textContent(),
+    'Enter comma-separated whole pixel widths within the viewport range (320–1920 px).',
+  );
+
+  await extraInput.fill('1111, 1333');
+  assert.equal(await extraInput.getAttribute('aria-invalid'), null);
+  assert.equal(await extraError.isHidden(), true);
   await hero.locator('[data-viewport-count]').filter({ hasText: String(initialViewports + 2) }).waitFor();
   assert.equal(await page.locator('#scan-params-badge').textContent(), '1 custom');
 

@@ -309,6 +309,7 @@ async function startPlayground() {
       Number.isInteger(maxViewport) &&
       maxViewport >= 100 &&
       maxViewport <= 4096;
+    const hasValidViewportRange = validMin && validMax && minViewport < maxViewport;
     if (!validMin || !validMax) {
       valid = false;
       if (reportErrors) {
@@ -369,13 +370,17 @@ async function startPlayground() {
     if (rawExtra !== '') {
       const parts = rawExtra.split(',').map((part) => part.trim());
       const parsed = parts.map((part) => (part === '' ? Number.NaN : Number(part)));
-      if (parsed.some((value) => !Number.isInteger(value) || value < 1 || value > 4096)) {
+      const minExtra = hasValidViewportRange ? minViewport : 100;
+      const maxExtra = hasValidViewportRange ? maxViewport : 4096;
+      if (parsed.some((value) => !Number.isInteger(value) || value < minExtra || value > maxExtra)) {
         valid = false;
-        if (reportErrors) {
+        if (reportErrors || extraViewportsInput.getAttribute('aria-invalid') === 'true') {
           setFieldError(
             extraViewportsInput,
             'extra-viewports-error',
-            'Enter comma-separated whole pixel widths between 1 and 4096 (e.g. 374, 375).',
+            hasValidViewportRange
+              ? `Enter comma-separated whole pixel widths within the viewport range (${minViewport}–${maxViewport} px).`
+              : 'Enter comma-separated whole pixel widths between 100 and 4096 px (e.g. 374, 375).',
           );
         }
       } else {
@@ -642,6 +647,7 @@ async function startPlayground() {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     changed(true);
+    form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   });
   byId('reset').addEventListener('click', () => {
     form.reset();

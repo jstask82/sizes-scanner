@@ -29,7 +29,7 @@ export interface LayoutScanOptions {
   readonly requireAutoFallback?: boolean;
   /** Treat a missing img or picture source srcset as an audit issue. Defaults to a non-failing warning. */
   readonly requireSrcset?: boolean;
-  /** Additional viewport widths in px to always include in the measurement pass (e.g. CSS framework breakpoints). Defaults to `[]`. */
+  /** Additional viewport widths in px within `minViewport..maxViewport` to always include in the measurement pass (values outside that range are ignored; e.g. CSS framework breakpoints). Defaults to `[]`. */
   readonly extraViewports?: readonly number[];
   /** Preferred MIME type order for picture sources, or false to disable the warning. */
   readonly pictureFormatOrder?: readonly string[] | false;
@@ -166,7 +166,7 @@ const MAX_REFINEMENT_ROUNDS = 8;
  *
  * @param minViewport - Lowest viewport width in px.
  * @param maxViewport - Highest viewport width in px.
- * @param extraBoundaries - Additional viewport widths (e.g. from existing `sizes` attributes or narrow custom breakpoints).
+ * @param extraBoundaries - Additional viewport widths within `minViewport..maxViewport` (values outside that range are ignored; e.g. from existing `sizes` attributes or narrow custom breakpoints).
  */
 export const buildInitialViewports = (
   minViewport: number,
@@ -187,6 +187,7 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
   const rootFontSize = options.rootFontSize ?? 16;
   const tolerance = options.tolerance ?? 1;
   const densities = options.densities ?? [1, 2];
+  const extraViewports = options.extraViewports ?? [];
   const pictureFormatOrder = options.pictureFormatOrder === false
     ? false
     : (options.pictureFormatOrder ?? ['image/heic', 'image/avif', 'image/webp'])
@@ -210,6 +211,9 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
   if (densities.length === 0 || densities.some((d) => !Number.isFinite(d) || d <= 0)) {
     throw new Error('densities must contain at least one positive finite number');
   }
+  if (extraViewports.some((vp) => !Number.isFinite(vp) || vp <= 0)) {
+    throw new Error('extraViewports must contain only positive finite numbers');
+  }
   if (pictureFormatOrder !== false &&
       (pictureFormatOrder.length === 0 ||
         pictureFormatOrder.some((type) => !/^image\/[a-z0-9!#$&^_.+-]+$/.test(type)) ||
@@ -226,7 +230,7 @@ export const resolveLayoutConfig = (options: LayoutScanOptions): Required<Layout
     densities,
     requireAutoFallback: options.requireAutoFallback ?? false,
     requireSrcset: options.requireSrcset ?? false,
-    extraViewports: options.extraViewports ?? [],
+    extraViewports,
     pictureFormatOrder,
   };
 };

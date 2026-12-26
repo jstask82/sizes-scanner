@@ -25,7 +25,7 @@ http://localhost:4321/gallery (6 images, 86 viewports)
 
 ## Features
 
-- **Adaptive Breakpoint Discovery**: Sweeps viewports (`320px..1920px`) and refines detected layout transitions, including `clamp()` and container `max-width` knees. Narrow changes between sampled viewports can be missed; use `extraViewports` for known breakpoints.
+- **Adaptive Breakpoint Discovery**: Sweeps viewports (`320px..1920px` by default) and refines detected layout transitions, including `clamp()` and container `max-width` knees. Narrow changes between sampled viewports can be missed; use `extraViewports` for known breakpoints within `minViewport..maxViewport`, or adjust `minViewport`/`maxViewport` to scan outside that range.
 - **Clean Piecewise-Linear `sizes` Synthesis**: Fits globally minimal linear segments and snaps to readable CSS expressions (`560px`, `45vw`, `calc(100vw - 32px)`, `calc((100vw - 128px) / 3)`). Supports `--unit px` (default) and `--unit rem`.
 - **Responsive `widths` & `maxWidth` Derivation**: Derive compact `1x`/`2x` `srcset` width arrays and exact maximum 1x pixel widths directly from `sizes` as a single source of truth.
 - **CI Audit Mode (`--check`) & Playwright Matcher**: Validate existing `sizes` attributes against real browser layouts using `@csstools/*` parsers, catch shadowed/unreachable media queries, and fail CI on drift.
@@ -279,7 +279,7 @@ Pass these options to `scanPage(page, options)`, `expect(page).toHaveAccurateIma
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `minViewport` | `number` | `320` | Lowest viewport width in px to measure. |
-| `maxViewport` | `number` | `1920` | Highest viewport width in px to measure. |
+| `maxViewport` | `number` | `1920` | Highest viewport width in px to measure. Also caps unbounded `vw`-based `widths`. |
 | `unit` | `'px' \| 'rem'` | `'px'` | Unit for generated `suggestedSizes` strings. |
 | `rootFontSize` | `number` | `16` | Initial browser font size in px for resolving `rem` and `em`. |
 | `tolerance` | `number` | `1` | Maximum allowed audit drift in CSS pixels. Suggested `sizes` use the smaller of this tolerance and 1 CSS pixel at each measured viewport. |
@@ -287,7 +287,7 @@ Pass these options to `scanPage(page, options)`, `expect(page).toHaveAccurateIma
 | `selector` | `string` | `'img'` | CSS selector for images to scan on the page. |
 | `requireAutoFallback` | `boolean` | `false` | Whether to require a fallback after `auto` on lazy-loaded images. Existing fallbacks are always audited. Auto sizes without lazy loading are invalid regardless of this option. |
 | `requireSrcset` | `boolean` | `false` | Report images without a nonempty `srcset` on the image or a `<source>` in its `<picture>`. |
-| `extraViewports` | `readonly number[]` | `[]` | Additional widths within the configured viewport range to measure, for example on either side of a custom breakpoint. |
+| `extraViewports` | `readonly number[]` | `[]` | Additional widths within `minViewport..maxViewport` to measure (values outside that range are ignored), for example on either side of a custom breakpoint. Adjust `minViewport`/`maxViewport` to scan outside the default range. |
 | `pictureFormatOrder` | `readonly string[] \| false` | `['image/heic', 'image/avif', 'image/webp']` | Preferred picture source MIME type order. Set to `false` to disable order warnings. |
 
 For example, use `await expect(page).toHaveAccurateImageSizes({ requireAutoFallback: true })` to require accurate fallbacks for lazy-loaded `auto` images in a Playwright test.

@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildInitialViewports, resolveLayoutConfig } from './layout.js';
 import { sizesMatchers } from './playwright.js';
 import { formatTerminalReport } from './report.js';
 import { scanPage, scanSite } from './scanner.js';
@@ -753,5 +754,29 @@ describe('scanSite end-to-end with Playwright', () => {
       await new Promise<void>((resolve) => redirectServer.close(() => resolve()));
       await new Promise<void>((resolve) => externalServer.close(() => resolve()));
     }
+  });
+
+  it('rejects non-positive or non-finite extraViewports while clamping out-of-range values to minViewport..maxViewport', () => {
+    for (const invalid of [[0], [-10], [Number.NaN], [Number.POSITIVE_INFINITY], [640, -1]]) {
+      expect(() => resolveLayoutConfig({ extraViewports: invalid })).toThrow(
+        /extraViewports must contain only positive finite numbers/,
+      );
+    }
+
+    const config = resolveLayoutConfig({
+      minViewport: 320,
+      maxViewport: 1920,
+      extraViewports: [200, 375, 2560],
+    });
+    expect(config.extraViewports).toEqual([200, 375, 2560]);
+
+    const initial = buildInitialViewports(
+      config.minViewport,
+      config.maxViewport,
+      config.extraViewports,
+    );
+    expect(initial).toContain(375);
+    expect(initial).not.toContain(200);
+    expect(initial).not.toContain(2560);
   });
 });
