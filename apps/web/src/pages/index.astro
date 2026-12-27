@@ -4,9 +4,45 @@ import Icon from '../components/Icon.astro';
 import LayoutPreview from '../components/LayoutPreview.astro';
 import Configuration from '../components/Configuration.astro';
 import ScanResults from '../components/ScanResults.astro';
+import { absoluteSiteUrl, siteMeta } from '../lib/seo';
 import '../styles/playground.css';
+
+const title = 'sizes-scanner · Responsive Image sizes & srcset Playground';
+const description =
+  'Interactive playground for sizes-scanner: measure responsive image layouts across viewports, audit HTML sizes attributes for drift, and derive srcset widths.';
+const homeUrl = absoluteSiteUrl('', Astro.site, Astro.url);
+const ogImageUrl = absoluteSiteUrl(siteMeta.ogImagePath, Astro.site, Astro.url);
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: siteMeta.name,
+  description,
+  url: homeUrl,
+  image: ogImageUrl,
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'Any',
+  softwareVersion: siteMeta.version,
+  isAccessibleForFree: true,
+  license: siteMeta.licenseUrl,
+  sameAs: [siteMeta.repoUrl],
+  author: {
+    '@type': 'Person',
+    name: siteMeta.author,
+  },
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
 ---
-<Page title="Scanner Playground" description="Measure responsive image layouts in your browser, check the sizes attribute, and generate srcset widths." section="playground">
+<Page
+  title={title}
+  description={description}
+  section="playground"
+  appendSiteName={false}
+  structuredData={structuredData}
+>
   <header class="page-intro">
     <div><h1>Scanner Playground<span>.</span></h1><p>Explore an example layout, check its <code>sizes</code> attributes, and generate <code>srcset</code> widths for its images.</p></div>
   </header>

@@ -4,22 +4,74 @@ import '@fontsource-variable/ibm-plex-sans';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import '../styles/site.css';
 import Icon from '../components/Icon.astro';
-import { version } from '../../../../package.json';
+import { absoluteSiteUrl, canonicalPageUrl, siteMeta, sitePath } from '../lib/seo';
 
-interface Props { title: string; description: string; section: 'playground' | 'docs' | 'privacy' | 'legal-notice' }
-const { title, description, section } = Astro.props;
-const base = import.meta.env.BASE_URL;
-const path = (route: string) => base.replace(/\/$/, '') + '/' + route;
+interface Props {
+  title: string;
+  description: string;
+  section: 'playground' | 'docs' | 'privacy' | 'legal-notice';
+  appendSiteName?: boolean;
+  noindex?: boolean;
+  ogType?: 'website' | 'article';
+  structuredData?: Record<string, unknown>;
+}
+
+const {
+  title,
+  description,
+  section,
+  appendSiteName = true,
+  noindex = false,
+  ogType = 'website',
+  structuredData,
+} = Astro.props;
+
+const path = (route: string) => sitePath(route);
+const pageTitle = appendSiteName ? `${title} · ${siteMeta.name}` : title;
+const canonicalUrl = canonicalPageUrl(Astro.url, Astro.site);
+const ogImageUrl = absoluteSiteUrl(siteMeta.ogImagePath, Astro.site, Astro.url);
+const serializedStructuredData = structuredData
+  ? JSON.stringify(structuredData).replace(/</g, '\\u003c')
+  : null;
 ---
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#111414" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{pageTitle}</title>
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex, follow" />}
+    <meta name="author" content={siteMeta.author} />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content={siteMeta.themeColor} />
+    <link rel="canonical" href={canonicalUrl} />
+
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={siteMeta.name} />
+    <meta property="og:locale" content={siteMeta.locale} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:type" content={siteMeta.ogImageType} />
+    <meta property="og:image:width" content={String(siteMeta.ogImageWidth)} />
+    <meta property="og:image:height" content={String(siteMeta.ogImageHeight)} />
+    <meta property="og:image:alt" content={siteMeta.ogImageAlt} />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+    <meta name="twitter:image:alt" content={siteMeta.ogImageAlt} />
+
     <link rel="icon" href={path('scanner.svg')} type="image/svg+xml" />
-    <title>{title} · sizes-scanner</title>
+    <link rel="icon" href={path('favicon-96x96.png')} type="image/png" sizes="96x96" />
+    <link rel="apple-touch-icon" href={path('apple-touch-icon.png')} sizes="180x180" />
+
+    {serializedStructuredData && (
+      <script type="application/ld+json" set:html={serializedStructuredData} />
+    )}
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -30,7 +82,7 @@ const path = (route: string) => base.replace(/\/$/, '') + '/' + route;
             <img src={path('scanner.svg')} width="34" height="34" alt="" />
             <span>sizes-scanner</span>
           </a>
-          <span class="version">v{version}</span>
+          <span class="version">v{siteMeta.version}</span>
         </div>
         <nav aria-label="Main navigation">
           <a href={path('')} aria-current={section === 'playground' ? 'page' : undefined}><Icon name="grid" size={15}/>Playground</a>
@@ -40,15 +92,15 @@ const path = (route: string) => base.replace(/\/$/, '') + '/' + route;
     </header>
     <main id="main-content" class="shell"><slot /></main>
     <footer class="shell footer">
-      <span>sizes-scanner <span class="footer-slash" aria-hidden="true">/</span> v{version}</span>
+      <span>sizes-scanner <span class="footer-slash" aria-hidden="true">/</span> v{siteMeta.version}</span>
       <div class="footer-links">
         <a href={path('legal-notice/')} aria-current={section === 'legal-notice' ? 'page' : undefined}>Legal Notice</a>
         <span class="footer-slash" aria-hidden="true">/</span>
         <a href={path('privacy/')} aria-current={section === 'privacy' ? 'page' : undefined}>Privacy Policy</a>
         <span class="footer-slash" aria-hidden="true">/</span>
-        <a href="https://github.com/jstask82/sizes-scanner">GitHub</a>
+        <a href={siteMeta.repoUrl}>GitHub</a>
         <span class="footer-slash" aria-hidden="true">/</span>
-        <a href="https://github.com/jstask82/sizes-scanner/blob/main/LICENSE">MIT License</a>
+        <a href={siteMeta.licenseUrl}>MIT License</a>
       </div>
     </footer>
   </body>

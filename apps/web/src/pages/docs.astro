@@ -1,12 +1,48 @@
 ---
 import Page from '../layouts/Page.astro';
 import Icon from '../components/Icon.astro';
+import { absoluteSiteUrl, canonicalPageUrl, siteMeta } from '../lib/seo';
 import '../styles/article.css';
 import { Content, getHeadings } from '../../../../README.md';
 
 const headings = getHeadings().filter((heading) => heading.depth === 2);
+const title = 'CLI & API Documentation';
+const description =
+  'Install and use sizes-scanner: Playwright CLI flags, CI drift auditing with --check, Playwright matchers, and TypeScript helpers for HTML sizes and srcset.';
+const homeUrl = absoluteSiteUrl('', Astro.site, Astro.url);
+const docsUrl = canonicalPageUrl(Astro.url, Astro.site);
+const ogImageUrl = absoluteSiteUrl(siteMeta.ogImagePath, Astro.site, Astro.url);
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: `${title} · ${siteMeta.name}`,
+  description,
+  url: docsUrl,
+  image: ogImageUrl,
+  inLanguage: 'en',
+  author: {
+    '@type': 'Person',
+    name: siteMeta.author,
+  },
+  isPartOf: {
+    '@type': 'WebSite',
+    name: siteMeta.name,
+    url: homeUrl,
+  },
+  about: {
+    '@type': 'SoftwareApplication',
+    name: siteMeta.name,
+    url: homeUrl,
+  },
+};
 ---
-<Page title="Documentation" description="Installation, usage, and reference for sizes-scanner." section="docs">
+<Page
+  title={title}
+  description={description}
+  section="docs"
+  ogType="article"
+  structuredData={structuredData}
+>
   <header class="page-intro">
     <div><h1>Documentation<span>.</span></h1><p>Installation, examples, and reference for sizes-scanner.</p></div>
   </header>
