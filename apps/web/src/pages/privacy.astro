@@ -2,10 +2,10 @@
 import Page from '../layouts/Page.astro';
 import Icon from '../components/Icon.astro';
 import ContactCard from '../components/ContactCard.astro';
+import { sitePath } from '../lib/seo';
 import '../styles/article.css';
 
-const base = import.meta.env.BASE_URL;
-const playgroundPath = base.replace(/\/$/, '') + '/';
+const playgroundPath = sitePath('playground/');
 
 const sections = [
   { id: 'overview', label: 'Overview' },

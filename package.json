@@ -40,6 +40,7 @@
     "build:web": "pnpm build && pnpm --filter @sizes-scanner/web build",
     "check:web": "pnpm build && pnpm --filter @sizes-scanner/web check",
     "preview:web": "pnpm --filter @sizes-scanner/web preview",
+    "generate:og": "pnpm build && pnpm --filter @sizes-scanner/web generate:og",
     "test:web": "pnpm build:web && pnpm --filter @sizes-scanner/web test",
     "test": "vitest run",
     "test:watch": "vitest"

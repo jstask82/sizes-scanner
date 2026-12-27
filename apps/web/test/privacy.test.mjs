@@ -48,7 +48,7 @@ test('links legal notice, privacy policy, and MIT license from every page footer
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   t.after(() => page.close());
 
-  for (const route of ['/', '/docs/', '/privacy/', '/legal-notice/']) {
+  for (const route of ['/', '/playground/', '/docs/', '/privacy/', '/legal-notice/']) {
     await page.goto(`http://127.0.0.1:${server.port}${route}`);
 
     const legalLink = page.locator('footer').getByRole('link', { name: 'Legal Notice' });
@@ -113,6 +113,10 @@ test('renders semantic German GDPR/TDDDG privacy content and working sticky TOC 
   assert.equal(await page.locator('address.contact-card').count(), 1);
   assert.equal(await page.locator('time[datetime="2026-12-27"]').count(), 1);
   assert.ok((await page.locator('[lang="de"]').count()) >= 2);
+  assert.equal(
+    await page.locator('#overview').getByRole('link', { name: 'playground' }).getAttribute('href'),
+    '/playground/',
+  );
 
   const bodyText = await page.locator('.docs-body').innerText();
   assert.doesNotMatch(

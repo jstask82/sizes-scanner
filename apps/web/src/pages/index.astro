@@ -1,17 +1,23 @@
 ---
+import { deriveMaxWidthFromSizes, deriveWidthsFromSizes } from 'sizes-scanner';
 import Page from '../layouts/Page.astro';
 import Icon from '../components/Icon.astro';
-import LayoutPreview from '../components/LayoutPreview.astro';
-import Configuration from '../components/Configuration.astro';
-import ScanResults from '../components/ScanResults.astro';
-import { absoluteSiteUrl, siteMeta } from '../lib/seo';
-import '../styles/playground.css';
+import { exampleSizes } from '../lib/example';
+import { absoluteSiteUrl, siteMeta, sitePath } from '../lib/seo';
+import '../styles/home.css';
 
-const title = 'sizes-scanner · Responsive Image sizes & srcset Playground';
+const title = 'sizes-scanner · Audit HTML sizes & Derive srcset Widths';
 const description =
-  'Interactive playground for sizes-scanner: measure responsive image layouts across viewports, audit HTML sizes attributes for drift, and derive srcset widths.';
+  'Playwright CLI, TypeScript library, and browser playground to measure responsive image layouts, catch HTML sizes drift in CI, and derive srcset widths.';
 const homeUrl = absoluteSiteUrl('', Astro.site, Astro.url);
 const ogImageUrl = absoluteSiteUrl(siteMeta.ogImagePath, Astro.site, Astro.url);
+
+const playgroundPath = sitePath('playground/');
+const docsPath = sitePath('docs/');
+
+const heroMaxWidth = deriveMaxWidthFromSizes(exampleSizes);
+const heroWidths = deriveWidthsFromSizes(exampleSizes);
+
 const structuredData = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -35,39 +41,371 @@ const structuredData = {
     priceCurrency: 'USD',
   },
 };
+
+const features = [
+  {
+    icon: 'ruler',
+    title: 'Automatic Breakpoint Discovery',
+    body: 'Measures each image across screen widths and automatically finds where its layout size changes.',
+  },
+  {
+    icon: 'code',
+    title: 'Clean sizes Attributes',
+    body: 'Turns measured image widths into short, readable sizes attributes.',
+  },
+  {
+    icon: 'layers',
+    title: 'Build-Time srcset Widths',
+    body: 'Derives compact srcset width lists and maximum image widths directly from your sizes attribute at build time.',
+  },
+  {
+    icon: 'activity',
+    title: 'Automated CI Checks',
+    body: 'Catches inaccurate sizes, unreachable media queries, and missing srcset attributes in CI or Playwright tests.',
+  },
+  {
+    icon: 'image',
+    title: '<picture> & sizes="auto" Support',
+    body: 'Validates lazy sizes="auto" fallbacks and checks that <picture> sources use consistent sizes and format order.',
+  },
+  {
+    icon: 'scan',
+    title: 'Single Pages or Whole Sites',
+    body: 'Scans individual URLs, follows internal links automatically, or loads routes directly from a sitemap.',
+  },
+] as const;
+
+const integrations = [
+  {
+    key: 'cli',
+    label: 'CLI',
+    summary: 'Scan any local or staging URL and fail CI on image audit issues.',
+    docsAnchor: 'quick-start',
+    docsLabel: 'CLI quick start & flags',
+    code: `npm i -D sizes-scanner playwright
+npx playwright install chromium
+
+# Audit a running site and exit 1 on drift or invalid sizes
+npx sizes-scanner http://localhost:4321 --crawl --check`,
+  },
+  {
+    key: 'playwright',
+    label: 'Playwright',
+    summary: 'Verify real rendered layouts directly inside your @playwright/test suite.',
+    docsAnchor: '3-catch-css--sizes-drift-automatically-in-playwright-ci-sizesmatchers',
+    docsLabel: 'Playwright matcher recipe',
+    code: `import { expect as baseExpect, test } from '@playwright/test';
+import { sizesMatchers } from 'sizes-scanner/playwright';
+
+const expect = baseExpect.extend(sizesMatchers);
+
+test('image sizes match rendered layout', async ({ page }) => {
+  await page.goto('/gallery', { waitUntil: 'load' });
+  await expect(page).toHaveAccurateImageSizes();
+});`,
+  },
+  {
+    key: 'build',
+    label: 'Library',
+    summary: 'Derive srcset widths and maximum rendered widths directly from sizes at build time—no browser required.',
+    docsAnchor: 'programmatic-library-api',
+    docsLabel: 'Library API reference',
+    code: `import { deriveMaxWidthFromSizes, deriveWidthsFromSizes } from 'sizes-scanner';
+
+const sizes = '(min-width: 1024px) 960px, calc(100vw - 64px)';
+
+const maxWidth = deriveMaxWidthFromSizes(sizes); // → ${heroMaxWidth}
+const widths = deriveWidthsFromSizes(sizes);     // → [${heroWidths.join(', ')}]`,
+  },
+] as const;
 ---
 <Page
   title={title}
   description={description}
-  section="playground"
+  section="home"
   appendSiteName={false}
   structuredData={structuredData}
 >
-  <header class="page-intro">
-    <div><h1>Scanner Playground<span>.</span></h1><p>Explore an example layout, check its <code>sizes</code> attributes, and generate <code>srcset</code> widths for its images.</p></div>
-  </header>
-  <noscript>Enable JavaScript to measure a layout. You can also read the documentation with JavaScript turned off.</noscript>
-  <div class="workspace">
-    <div class="workspace-main">
-      <LayoutPreview />
-      <ScanResults />
-    </div>
-    <aside class="settings-rail" aria-label="Settings sidebar">
-      <button
-        type="button"
-        id="settings-toggle"
-        class="settings-rail-button panel"
-        aria-expanded="false"
-        aria-controls="settings-drawer"
-      >
-        <Icon name="sliders" size={16} />
-        <span class="settings-rail-label">Settings</span>
-      </button>
-    </aside>
-    <Configuration />
+  <div class="home-page">
+    <section class="home-hero" aria-labelledby="hero-heading">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <div class="hero-pill">
+            <span class="hero-pill-dot" aria-hidden="true"></span>
+            <span>Playwright CLI · TypeScript · MIT</span>
+          </div>
+          <h1 id="hero-heading">
+            Audit HTML <span class="hero-accent">sizes</span> &amp; derive{' '}
+            <span class="hero-accent">srcset</span> widths<span class="hero-dot">.</span>
+          </h1>
+          <p class="hero-lead">
+            Measure responsive image layouts across viewports, catch <code>sizes</code> drift in CI,
+            and derive accurate <code>srcset</code> widths directly from <code>sizes</code>.
+          </p>
+          <div class="hero-actions">
+            <a href={playgroundPath} class="primary-button">
+              <Icon name="grid" size={16} />
+              Open Playground
+            </a>
+            <a href={docsPath} class="secondary-button">
+              <Icon name="book" size={16} />
+              Read Documentation
+            </a>
+          </div>
+          <div class="install-bar">
+            <code id="install-command" class="install-command"
+              ><span class="install-prompt" aria-hidden="true">$</span>npm i -D sizes-scanner</code
+            >
+            <button
+              type="button"
+              class="copy-chip"
+              data-copy-text="npm i -D sizes-scanner"
+              aria-label="Copy install command"
+            >
+              <Icon name="copy" size={13} />
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+          <p class="install-note">
+            Build-time helpers work standalone. CLI scanning also requires <code>playwright</code> +
+            Chromium (<a href={`${docsPath}#quick-start`}>setup</a>).
+          </p>
+        </div>
+
+        <aside class="panel hero-card" aria-label="Example sizes-scanner audit output">
+          <div class="hero-card-head">
+            <div>
+              <div class="hero-card-title">Hero image</div>
+              <div class="hero-card-selector">img.image</div>
+            </div>
+            <span class="status-pill">Attribute matches</span>
+          </div>
+          <dl class="hero-metrics">
+            <div class="hero-metric">
+              <dt>Max width</dt>
+              <dd>{heroMaxWidth}<small>px</small></dd>
+            </div>
+            <div class="hero-metric">
+              <dt>Max drift</dt>
+              <dd>0<small>px</small></dd>
+            </div>
+            <div class="hero-metric">
+              <dt>Candidates</dt>
+              <dd>{heroWidths.length}<small>widths</small></dd>
+            </div>
+          </dl>
+          <div class="hero-outputs">
+            <div>
+              <div class="hero-output-label">Suggested <code>sizes</code></div>
+              <pre class="hero-code-box"><code>sizes=&quot;{exampleSizes}&quot;</code></pre>
+            </div>
+            <div>
+              <div class="hero-output-label"><code>srcset</code> widths (1x / 2x)</div>
+              <pre class="hero-code-box"><code>[{heroWidths.join(', ')}]</code></pre>
+            </div>
+          </div>
+          <a href={playgroundPath} class="hero-card-footer">
+            <span>Inspect this example in the playground</span>
+            <Icon name="arrowRight" size={16} />
+          </a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="audit-split" aria-labelledby="workflow-heading">
+      <div class="panel cli-card">
+        <div class="panel-heading">
+          <h2 id="cli-preview-title">
+            <Icon name="terminal" size={17} />
+            npx sizes-scanner --check
+          </h2>
+          <span class="status-pill status-pill--error">Exit 1 on drift</span>
+        </div>
+        <pre
+          class="cli-output"
+          role="region"
+          aria-labelledby="cli-preview-title"
+          tabindex="0"
+        ><code><span class="cli-prompt">$</span> <span class="cli-cmd">npx sizes-scanner http://localhost:4321 --check</span>
+
+<span class="cli-dim">http://localhost:4321 (3 images, 86 viewports)</span>
+
+  [1] &quot;Hero&quot;  <span class="cli-ok">OK</span>
+    <span class="cli-dim">suggested:</span> <span class="cli-good">sizes=&quot;(min-width: 1024px) 960px, calc(100vw - 64px)&quot;</span>
+    <span class="cli-dim">widths:</span>    [{heroWidths.join(', ')}]
+
+  [2] &quot;Card thumbnail&quot;  <span class="cli-drift">DRIFT</span>
+    <span class="cli-dim">current:</span>   sizes=&quot;100vw&quot;
+    <span class="cli-dim">suggested:</span> <span class="cli-good">sizes=&quot;(min-width: 1024px) 304px,</span>
+               <span class="cli-good">(min-width: 640px) calc((100vw - 88px) / 2),</span>
+               <span class="cli-good">calc(100vw - 64px)&quot;</span>
+    <span class="cli-drift">✗ Max drift 1616.0px at 1920px (rendered 304px vs sizes 1920px)</span></code></pre>
+        <div class="cli-card-footer">
+          <span>Requires <code>playwright</code> + Chromium</span>
+          <a href={`${docsPath}#quick-start`} class="inline-link">
+            <span>CLI setup</span>
+            <Icon name="arrowRight" size={14} />
+          </a>
+        </div>
+      </div>
+
+      <div class="workflow-column">
+        <div class="section-header">
+          <span class="section-eyebrow">Why sizes-scanner</span>
+          <h2 id="workflow-heading">Stop guessing breakpoints by hand.</h2>
+          <p>
+            Hand-written <code>sizes</code> attributes silently go stale when grid gaps, container
+            padding, or media query order change—causing browsers to download blurry or oversized
+            images.
+          </p>
+        </div>
+        <ol class="workflow-steps">
+          <li class="workflow-step">
+            <span class="step-index" aria-hidden="true">01</span>
+            <div>
+              <h3>Measure real rendered widths</h3>
+              <p>
+                Adaptive viewport sampling measures each image across screen widths and refines
+                detected breakpoints.
+              </p>
+            </div>
+          </li>
+          <li class="workflow-step">
+            <span class="step-index" aria-hidden="true">02</span>
+            <div>
+              <h3>Synthesize clean CSS &amp; widths</h3>
+              <p>
+                Generates minimal <code>sizes</code> expressions and matching <code>srcset</code>{' '}
+                candidate widths.
+              </p>
+            </div>
+          </li>
+          <li class="workflow-step">
+            <span class="step-index" aria-hidden="true">03</span>
+            <div>
+              <h3>Catch regressions in CI</h3>
+              <p>
+                Flag drift, shadowed rules, invalid attributes, and missing <code>srcset</code>{' '}
+                before merge.
+              </p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section aria-labelledby="features-heading">
+      <div class="section-header">
+        <span class="section-eyebrow">Capabilities</span>
+        <h2 id="features-heading">Built for modern responsive images</h2>
+        <p>
+          Accurate browser measurements paired with deterministic build-time utilities for any
+          framework.
+        </p>
+      </div>
+      <div class="feature-grid">
+        {features.map((feature) => (
+          <article class="panel feature-card">
+            <div class="feature-card-head">
+              <span class="feature-icon" aria-hidden="true">
+                <Icon name={feature.icon} size={18} />
+              </span>
+              <h3>{feature.title}</h3>
+            </div>
+            <p>{feature.body}</p>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <section aria-labelledby="integration-heading">
+      <div class="section-header">
+        <span class="section-eyebrow">Integrate anywhere</span>
+        <h2 id="integration-heading">Use it in the terminal, tests, or build step</h2>
+        <p>
+          Install only <code>sizes-scanner</code> for pure build-time helpers, or add{' '}
+          <code>playwright</code> for full browser scanning.
+        </p>
+      </div>
+      <div class="panel integration-panel">
+        <div class="integration-header">
+          <div class="integration-tabs" role="tablist" aria-label="Integration examples" data-home-tablist>
+            {integrations.map((item, index) => (
+              <button
+                type="button"
+                role="tab"
+                id={`integration-tab-${item.key}`}
+                data-home-tab={item.key}
+                aria-selected={index === 0 ? 'true' : 'false'}
+                tabindex={index === 0 ? 0 : -1}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div id="integration-panels" class="integration-panels">
+          {integrations.map((item, index) => (
+            <div
+              id={`integration-panel-${item.key}`}
+              role="tabpanel"
+              aria-labelledby={`integration-tab-${item.key}`}
+              hidden={index === 0 ? undefined : 'until-found'}
+            >
+              <div class="integration-panel-body">
+                <div class="integration-meta">
+                  <p>{item.summary}</p>
+                  <button
+                    type="button"
+                    class="copy-chip"
+                    data-copy-target={`integration-code-${item.key}`}
+                    aria-label={`Copy ${item.label} example`}
+                  >
+                    <Icon name="copy" size={13} />
+                    <span data-copy-label>Copy</span>
+                  </button>
+                </div>
+                <pre
+                  class="integration-code"
+                  role="region"
+                  aria-labelledby={`integration-tab-${item.key}`}
+                  tabindex="0"
+                ><code id={`integration-code-${item.key}`}>{item.code}</code></pre>
+                <div class="integration-footer">
+                  <a href={`${docsPath}#${item.docsAnchor}`} class="inline-link">
+                    <span>{item.docsLabel}</span>
+                    <Icon name="arrowRight" size={15} />
+                  </a>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <section class="panel home-cta" aria-labelledby="cta-heading">
+      <div class="home-cta-copy">
+        <h2 id="cta-heading">Explore responsive image audits in your browser.</h2>
+        <p>
+          Switch between valid, drifting, unreachable, and <code>auto</code> presets, inspect{' '}
+          <code>&lt;picture&gt;</code> format ordering, and see how suggested <code>sizes</code> and{' '}
+          <code>srcset</code> widths update live—no installation required.
+        </p>
+      </div>
+      <div class="home-cta-actions">
+        <a href={playgroundPath} class="primary-button">
+          <Icon name="grid" size={16} />
+          Launch Playground
+        </a>
+        <a href={docsPath} class="secondary-button">
+          <Icon name="book" size={16} />
+          Documentation
+        </a>
+      </div>
+    </section>
   </div>
-  <div id="measurement-host" aria-hidden="true" inert></div>
 </Page>
 <script>
-  import '../scripts/playground';
+  import '../scripts/home';
 </script>

@@ -9,7 +9,7 @@ import { absoluteSiteUrl, canonicalPageUrl, siteMeta, sitePath } from '../lib/se
 interface Props {
   title: string;
   description: string;
-  section: 'playground' | 'docs' | 'privacy' | 'legal-notice';
+  section: 'home' | 'playground' | 'docs' | 'privacy' | 'legal-notice';
   appendSiteName?: boolean;
   noindex?: boolean;
   ogType?: 'website' | 'article';
@@ -78,14 +78,19 @@ const serializedStructuredData = structuredData
     <header class="topbar">
       <div class="shell nav-inner">
         <div class="brand-group">
-          <a href={path('')} class="brand" aria-label="sizes-scanner home">
+          <a
+            href={path('')}
+            class="brand"
+            aria-label="sizes-scanner home"
+            aria-current={section === 'home' ? 'page' : undefined}
+          >
             <img src={path('scanner.svg')} width="34" height="34" alt="" />
             <span>sizes-scanner</span>
           </a>
           <span class="version">v{siteMeta.version}</span>
         </div>
         <nav aria-label="Main navigation">
-          <a href={path('')} aria-current={section === 'playground' ? 'page' : undefined}><Icon name="grid" size={15}/>Playground</a>
+          <a href={path('playground/')} aria-current={section === 'playground' ? 'page' : undefined}><Icon name="grid" size={15}/>Playground</a>
           <a href={path('docs/')} aria-current={section === 'docs' ? 'page' : undefined}><Icon name="book" size={16}/>Documentation</a>
         </nav>
       </div>

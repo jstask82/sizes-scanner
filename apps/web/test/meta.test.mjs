@@ -27,10 +27,17 @@ after(async () => {
 const routes = [
   {
     path: '/',
-    expectedTitle: 'sizes-scanner · Responsive Image sizes & srcset Playground',
+    expectedTitle: 'sizes-scanner · Audit HTML sizes & Derive srcset Widths',
     expectedOgType: 'website',
     noindex: false,
     jsonLdType: 'SoftwareApplication',
+  },
+  {
+    path: '/playground/',
+    expectedTitle: 'Scanner Playground · sizes-scanner',
+    expectedOgType: 'website',
+    noindex: false,
+    jsonLdType: 'WebApplication',
   },
   {
     path: '/docs/',

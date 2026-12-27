@@ -2,7 +2,7 @@
 
 Playwright CLI tool and TypeScript library that measures images across viewports, detects layout breakpoints through adaptive sampling, and suggests an HTML `sizes` attribute and candidate widths for `srcset`. Run it with `--check` to fail CI on image audit issues.
 
-[Try the interactive playground](https://jstask82.github.io/sizes-scanner/) to see how the scanner catches inaccurate `sizes` attributes and suggests `srcset` widths for each image.
+[Try the interactive playground](https://jstask82.github.io/sizes-scanner/playground/) to see how the scanner catches inaccurate `sizes` attributes and suggests `srcset` widths for each image.
 
 Writing and maintaining `sizes` attributes by hand is notoriously error-prone: forget to divide grid gaps by the column count, tweak a container's padding, or order `min-width` queries backwards, and browsers silently download images that are either blurry or twice as large as needed.
 
@@ -322,5 +322,6 @@ pnpm build       # Compile ESM + declarations to dist/
 pnpm dev:web     # Develop the Astro site
 pnpm check:web   # Type-check the Astro site
 pnpm build:web   # Build the Astro site
+pnpm generate:og # Build the Astro site and regenerate og-image.png
 pnpm test:web    # Build the Astro site and run its browser tests
 ```

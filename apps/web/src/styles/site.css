@@ -231,28 +231,32 @@ h2 {
   justify-content: center;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.73rem 1rem;
-  border-radius: 6px;
+  min-block-size: 2.75rem;
+  padding: 0.68rem 1.05rem;
+  border-radius: 7px;
   font-size: 0.94rem;
   font-weight: 625;
   line-height: 1.3;
+  text-decoration: none;
 }
 .primary-button {
   background: var(--lime);
   color: #192213;
 }
-.primary-button:hover:enabled {
+.primary-button:hover:not(:disabled) {
   background: #d0ff9b;
 }
-.primary-button:active:enabled {
+.primary-button:active:not(:disabled) {
   background: #afe66d;
 }
 .secondary-button {
   background: #252b28;
   border: 1px solid var(--line);
+  color: var(--text);
 }
-.secondary-button:hover {
+.secondary-button:hover:not(:disabled) {
   background: #313a34;
+  border-color: #46504b;
 }
 .icon-button {
   display: grid;

@@ -1,0 +1,72 @@
+---
+import Page from '../layouts/Page.astro';
+import Icon from '../components/Icon.astro';
+import LayoutPreview from '../components/LayoutPreview.astro';
+import Configuration from '../components/Configuration.astro';
+import ScanResults from '../components/ScanResults.astro';
+import { absoluteSiteUrl, canonicalPageUrl, siteMeta } from '../lib/seo';
+import '../styles/playground.css';
+
+const title = 'Scanner Playground';
+const description =
+  'Interactive playground for sizes-scanner: measure responsive image layouts across viewports, audit HTML sizes attributes for drift, and derive srcset widths.';
+const homeUrl = absoluteSiteUrl('', Astro.site, Astro.url);
+const playgroundUrl = canonicalPageUrl(Astro.url, Astro.site);
+const ogImageUrl = absoluteSiteUrl(siteMeta.ogImagePath, Astro.site, Astro.url);
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: `${siteMeta.name} Playground`,
+  description,
+  url: playgroundUrl,
+  image: ogImageUrl,
+  applicationCategory: 'DeveloperApplication',
+  browserRequirements: 'Requires JavaScript',
+  operatingSystem: 'Any',
+  isAccessibleForFree: true,
+  license: siteMeta.licenseUrl,
+  author: {
+    '@type': 'Person',
+    name: siteMeta.author,
+  },
+  isPartOf: {
+    '@type': 'WebSite',
+    name: siteMeta.name,
+    url: homeUrl,
+  },
+};
+---
+<Page
+  title={title}
+  description={description}
+  section="playground"
+  structuredData={structuredData}
+>
+  <header class="page-intro">
+    <div><h1>Scanner Playground<span>.</span></h1><p>Explore an example layout, check its <code>sizes</code> attributes, and generate <code>srcset</code> widths for its images.</p></div>
+  </header>
+  <noscript>Enable JavaScript to measure a layout. You can also read the documentation with JavaScript turned off.</noscript>
+  <div class="workspace">
+    <div class="workspace-main">
+      <LayoutPreview />
+      <ScanResults />
+    </div>
+    <aside class="settings-rail" aria-label="Settings sidebar">
+      <button
+        type="button"
+        id="settings-toggle"
+        class="settings-rail-button panel"
+        aria-expanded="false"
+        aria-controls="settings-drawer"
+      >
+        <Icon name="sliders" size={16} />
+        <span class="settings-rail-label">Settings</span>
+      </button>
+    </aside>
+    <Configuration />
+  </div>
+  <div id="measurement-host" aria-hidden="true" inert></div>
+</Page>
+<script>
+  import '../scripts/playground';
+</script>

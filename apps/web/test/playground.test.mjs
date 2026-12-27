@@ -28,7 +28,7 @@ after(async () => {
 async function openPlayground(t, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   t.after(() => page.close());
-  await page.goto(`http://127.0.0.1:${server.port}`);
+  await page.goto(`http://127.0.0.1:${server.port}/playground/`);
   await page.getByRole('status').filter({ hasText: '3 images detected' }).waitFor();
   return page;
 }
@@ -45,7 +45,7 @@ test('allows DevTools to observe preview paints while blocking scripts in the ma
   const paint = page.waitForEvent('console', (message) =>
     message.type() === 'error' || message.text() === 'Frame painted',
   );
-  await page.goto(`http://127.0.0.1:${server.port}`);
+  await page.goto(`http://127.0.0.1:${server.port}/playground/`);
   assert.equal((await paint).text(), 'Frame painted');
   assert.equal(await page.locator('#measurement-host iframe').getAttribute('sandbox'), 'allow-same-origin');
 
@@ -82,7 +82,7 @@ test('only the visible preview fetches image files, including during rescans', a
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.startsWith('/images/')) requests.push(request);
   });
-  await page.goto(`http://127.0.0.1:${server.port}`);
+  await page.goto(`http://127.0.0.1:${server.port}/playground/`);
   await page.getByRole('status').filter({ hasText: '3 images detected' }).waitFor();
   const preview = page.frameLocator('#preview-frame-host iframe');
   await preview.locator('img').evaluateAll((images) => Promise.all(images.map((image) => image.decode())));
@@ -521,7 +521,7 @@ test('passes non-default browser rootFontSize into generated rem Astro snippets'
   t.after(() => page.close());
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Page.setFontSizes', { fontSizes: { standard: 20, fixed: 20 } });
-  await page.goto(`http://127.0.0.1:${server.port}`);
+  await page.goto(`http://127.0.0.1:${server.port}/playground/`);
   await page.getByRole('status').filter({ hasText: '3 images detected' }).waitFor();
   await page.getByRole('radio', { name: 'rem', exact: true }).check();
   await page.waitForFunction(() =>
