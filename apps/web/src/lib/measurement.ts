@@ -154,14 +154,14 @@ async function createFrame(
   frame.title = preview ? 'Image layout preview' : 'Image layout measurement frame';
   frame.style.width = viewportRange.initial + 'px';
   frame.tabIndex = -1;
-  // Chrome DevTools' paint observer triggers a sandbox error in visible frames.
-  // The preview contains only our static template and blocks scripts via CSP.
-  if (!preview) frame.setAttribute('sandbox', 'allow-same-origin');
+  // Omit `sandbox` on both static frames: Chromium logs a sandbox script error when
+  // DevTools or extensions run observers/callbacks in any `about:srcdoc` iframe
+  // without `allow-scripts` (including hidden frames). Document scripts stay blocked via CSP.
   const ready = new Promise<void>((resolve) =>
     frame.addEventListener('load', () => resolve(), { once: true }),
   );
   frame.srcdoc = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src ${location.origin} data:">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src ${location.origin} data:">
     ${preview ? `<link rel="preload" as="image" href="${heroPlaceholder}" type="image/avif">` : ''}
     <style>
       *{box-sizing:border-box}html,body{margin:0;overflow:hidden}

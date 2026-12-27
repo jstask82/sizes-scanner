@@ -33,29 +33,46 @@ async function openPlayground(t, width) {
   return page;
 }
 
-test('allows DevTools to observe preview paints while blocking scripts in the markup', async (t) => {
+test('allows DevTools observers in both frames while blocking scripts in the markup', async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());
-  // Reproduce the DevTools callback in headless Chromium, before the first paint.
+  const errors = [];
+  const debugMessages = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+    else if (message.type() === 'debug') debugMessages.push(message.text());
+  });
+  // Reproduce DevTools / extension callbacks in both visible and hidden srcdoc frames.
   await page.addInitScript(() => {
     if (window !== window.top) {
       new PerformanceObserver(() => console.debug('Frame painted')).observe({ type: 'paint' });
+      new PerformanceObserver(() => console.debug('Frame navigation')).observe({
+        type: 'navigation',
+        buffered: true,
+      });
+      window.addEventListener('DOMContentLoaded', () => console.debug('Frame DOMContentLoaded'));
+      window.addEventListener('load', () => console.debug('Frame loaded'));
     }
   });
-  const paint = page.waitForEvent('console', (message) =>
-    message.type() === 'error' || message.text() === 'Frame painted',
-  );
+  const paint = page.waitForEvent('console', (message) => message.text() === 'Frame painted');
   await page.goto(`http://127.0.0.1:${server.port}/playground/`);
-  assert.equal((await paint).text(), 'Frame painted');
-  assert.equal(await page.locator('#measurement-host iframe').getAttribute('sandbox'), 'allow-same-origin');
+  await paint;
+  await page.getByRole('status').filter({ hasText: '3 images detected' }).waitFor();
 
-  const executed = await page.frameLocator('#preview-frame-host iframe').locator('body').evaluate((body) => {
-    const script = document.createElement('script');
-    script.textContent = 'document.currentScript.dataset.executed = "yes"';
-    body.append(script);
-    return script.hasAttribute('data-executed');
-  });
-  assert.equal(executed, false);
+  assert.deepEqual(errors, []);
+  assert.ok(debugMessages.filter((text) => text === 'Frame loaded').length >= 2);
+  assert.ok(debugMessages.filter((text) => text === 'Frame navigation').length >= 2);
+
+  for (const selector of ['#preview-frame-host iframe', '#measurement-host iframe']) {
+    assert.equal(await page.locator(selector).getAttribute('sandbox'), null);
+    const executed = await page.frameLocator(selector).locator('body').evaluate((body) => {
+      const script = document.createElement('script');
+      script.textContent = 'document.currentScript.dataset.executed = "yes"';
+      body.append(script);
+      return script.hasAttribute('data-executed');
+    });
+    assert.equal(executed, false);
+  }
 });
 
 test('loads images under the content security policy in both frames', async (t) => {
