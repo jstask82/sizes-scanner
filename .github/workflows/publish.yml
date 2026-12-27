@@ -52,14 +52,19 @@ jobs:
           pnpm check:web
           pnpm test:web
 
-      - name: Publish to npm with provenance
+      - name: Ensure npm supports OIDC staged publishing
+        run: |
+          npm install -g npm@latest
+          npm --version
+
+      - name: Stage npm release with provenance
         shell: bash
         run: |
           PKG_VERSION="$(node -p "require('./package.json').version")"
           if [[ "$PKG_VERSION" == *-* ]]; then
-            npm publish --access public --provenance --tag next
+            npm stage publish --access public --provenance --tag next
           else
-            npm publish --access public --provenance
+            npm stage publish --access public --provenance
           fi
 
   github-release:
