@@ -1,0 +1,52 @@
+---
+import Page from '../layouts/Page.astro';
+import ContactCard from '../components/ContactCard.astro';
+import '../styles/article.css';
+
+const base = import.meta.env.BASE_URL;
+const privacyPath = base.replace(/\/$/, '') + '/privacy/';
+---
+<Page
+  title="Legal Notice"
+  description="Legal notice (Impressum) for the sizes-scanner website."
+  section="legal-notice"
+>
+  <header class="page-intro">
+    <div>
+      <h1>Legal Notice<span>.</span></h1>
+      <p>
+        Provider identification (<span lang="de">Impressum</span>) for this website under German
+        law.
+      </p>
+    </div>
+  </header>
+
+  <article class="docs-body panel legal-panel">
+    <section>
+      <h2>Provider &amp; responsible person</h2>
+      <p>Responsible for this private, non-commercial open-source website:</p>
+      <ContactCard />
+    </section>
+
+    <section>
+      <h2>Open-source project</h2>
+      <p>
+        <code>sizes-scanner</code> is a private, non-commercial open-source project released under
+        the{' '}
+        <a href="https://github.com/jstask82/sizes-scanner/blob/main/LICENSE">MIT License</a>.
+        Source code and issue tracking are hosted on{' '}
+        <a href="https://github.com/jstask82/sizes-scanner">GitHub</a>.
+      </p>
+      <p>
+        Details on how personal data is processed when visiting this website are provided in the{' '}
+        <a href={privacyPath}>Privacy Policy</a>.
+      </p>
+    </section>
+  </article>
+</Page>
+
+<style>
+  .legal-panel {
+    max-inline-size: 48rem;
+  }
+</style>

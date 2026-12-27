@@ -1,0 +1,196 @@
+---
+import Page from '../layouts/Page.astro';
+import Icon from '../components/Icon.astro';
+import ContactCard from '../components/ContactCard.astro';
+import '../styles/article.css';
+
+const base = import.meta.env.BASE_URL;
+const playgroundPath = base.replace(/\/$/, '') + '/';
+
+const sections = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'controller', label: 'Controller' },
+  { id: 'hosting', label: 'Hosting' },
+  { id: 'contact', label: 'Email inquiries' },
+  { id: 'rights', label: 'Your GDPR rights' },
+  { id: 'right-to-object', label: 'Right to object (Art. 21)' },
+  { id: 'changes', label: 'Changes' },
+] as const;
+---
+<Page
+  title="Privacy Policy"
+  description="How this website handles personal data under the EU GDPR and German data protection law."
+  section="privacy"
+>
+  <header class="page-intro">
+    <div>
+      <h1>Privacy Policy<span>.</span></h1>
+      <p>
+        How this website handles personal data under the EU General Data Protection Regulation
+        (GDPR) and German data protection law.
+      </p>
+      <p class="page-meta">
+        Last updated <time datetime="2026-12-27">27 December 2026</time>.
+      </p>
+    </div>
+  </header>
+
+  <div class="docs-layout">
+    <nav class="docs-nav panel" aria-labelledby="privacy-nav-title">
+      <div class="docs-nav-header">
+        <h2 id="privacy-nav-title"><Icon name="list" size={16} />On this page</h2>
+      </div>
+      <ul class="docs-nav-list">
+        {sections.map((section) => (
+          <li><a href={`#${section.id}`}>{section.label}</a></li>
+        ))}
+      </ul>
+    </nav>
+
+    <article class="docs-body panel">
+      <section id="overview" tabindex="-1">
+        <h2>Overview</h2>
+        <p>
+          This static website sets no cookies, stores nothing in browser storage, runs no analytics
+          or tracking, and loads no third-party scripts. The interactive{' '}
+          <a href={playgroundPath}>playground</a> runs entirely in your browser and sends no data to
+          any server.
+        </p>
+        <p>
+          Personal data is processed only through <strong>GitHub Pages</strong> hosting (technical
+          connection data such as your IP address) and if you contact the controller by email.
+        </p>
+      </section>
+
+      <section id="controller" tabindex="-1">
+        <h2>Controller</h2>
+        <p>
+          Data controller (<span lang="de">Verantwortlicher</span>) under the GDPR:
+        </p>
+        <ContactCard />
+      </section>
+
+      <section id="hosting" tabindex="-1">
+        <h2>Hosting (GitHub Pages)</h2>
+        <p>
+          This site is hosted on <strong>GitHub Pages</strong>, operated by{' '}
+          <strong>GitHub, Inc.</strong>, 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA
+          (EU: <strong>GitHub B.V.</strong>, Prins Bernhardplein 200, 1097 JB Amsterdam,
+          Netherlands).
+        </p>
+        <p>
+          When you load a page, GitHub receives standard connection data (IP address, timestamp,
+          requested URL, HTTP status, referrer, and <code>User-Agent</code>) and logs IP addresses
+          to maintain the security and integrity of GitHub Pages.
+        </p>
+        <ul>
+          <li>
+            <strong>Purpose &amp; legal basis:</strong> Reliable and secure delivery of this website
+            based on legitimate interests (<strong>Art. 6(1)(f) GDPR</strong>).
+          </li>
+          <li>
+            <strong>Retention &amp; access:</strong> The maintainer has no access to GitHub’s server
+            logs and stores no visitor data. Log retention and any platform-level cookies on{' '}
+            <code>github.io</code> are governed by the{' '}
+            <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub General Privacy Statement</a>{' '}
+            and{' '}
+            <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection">GitHub Pages data collection</a>.
+          </li>
+          <li>
+            <strong>Third-country transfer (USA):</strong> GitHub, Inc. is certified under the{' '}
+            <strong>EU-U.S. Data Privacy Framework</strong> (European Commission adequacy decision,{' '}
+            <a href="https://www.dataprivacyframework.gov/">dataprivacyframework.gov</a>) and
+            additionally uses EU Standard Contractual Clauses.
+          </li>
+        </ul>
+      </section>
+
+      <section id="contact" tabindex="-1">
+        <h2>Email inquiries</h2>
+        <p>
+          If you contact the controller by email, your address, message, and transmission metadata
+          are processed solely to handle your inquiry (<strong>Art. 6(1)(f) GDPR</strong>, or{' '}
+          <strong>Art. 6(1)(c) / (b) GDPR</strong> where required by law or related to a contract)
+          and deleted once resolved unless statutory retention duties apply.
+        </p>
+      </section>
+
+      <section id="rights" tabindex="-1">
+        <h2>Your GDPR rights</h2>
+        <p>
+          Under the GDPR, you have the right to <strong>access</strong>,{' '}
+          <strong>rectification</strong>, <strong>erasure</strong>,{' '}
+          <strong>restriction of processing</strong>, and <strong>data portability</strong>{' '}
+          regarding personal data concerning you. Requests concerning server logs held by GitHub can
+          also be addressed directly to GitHub via its{' '}
+          <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">Privacy Statement</a>.
+        </p>
+        <p>
+          You also have the right to <strong>lodge a complaint</strong> with a data protection
+          supervisory authority; a directory of German state authorities
+          (<span lang="de">Datenschutzaufsichtsbehörden der Länder</span>) is published by the BfDI
+          at{' '}
+          <a href="https://www.bfdi.bund.de/DE/Service/Anschriften/Laender/Laender-node.html">bfdi.bund.de</a>.
+        </p>
+        <p>
+          Providing personal data is neither legally nor contractually required, though transmitting
+          your IP address is technically necessary to load pages. No automated decision-making or
+          profiling takes place.
+        </p>
+      </section>
+
+      <section id="right-to-object" tabindex="-1">
+        <h2>Right to object (Art. 21 GDPR)</h2>
+        <div class="objection-notice">
+          <p>
+            Where personal data is processed based on legitimate interests
+            (<strong>Art. 6(1)(f) GDPR</strong>), you have the right to object at any time on
+            grounds relating to your particular situation (<strong>Art. 21(1) GDPR</strong>). The
+            data will then no longer be processed unless compelling legitimate grounds override your
+            interests, rights, and freedoms, or processing serves legal claims.
+          </p>
+        </div>
+      </section>
+
+      <section id="changes" tabindex="-1">
+        <h2>Changes</h2>
+        <p>
+          Updates to this policy are reflected in the date above and remain publicly viewable in the
+          Git history at{' '}
+          <a href="https://github.com/jstask82/sizes-scanner/commits/main/apps/web/src/pages/privacy.astro">apps/web/src/pages/privacy.astro</a>.
+        </p>
+      </section>
+    </article>
+  </div>
+</Page>
+
+<script>
+  import '../scripts/docs-nav';
+</script>
+
+<style>
+  .page-meta {
+    margin-top: 0.7rem;
+    color: var(--quiet);
+    font: 0.82rem/1.5 var(--mono);
+  }
+
+  .objection-notice {
+    margin-top: 0.9rem;
+    padding: 1rem 1.15rem;
+    border: 1px solid var(--line);
+    border-inline-start: 3px solid var(--lime);
+    border-radius: 0 8px 8px 0;
+    background: var(--field);
+  }
+
+  .objection-notice p:first-child {
+    margin-top: 0;
+  }
+
+  @media (forced-colors: active) {
+    .objection-notice {
+      border-inline-start-color: Highlight;
+    }
+  }
+</style>

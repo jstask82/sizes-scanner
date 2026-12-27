@@ -6,7 +6,7 @@ import '../styles/site.css';
 import Icon from '../components/Icon.astro';
 import { version } from '../../../../package.json';
 
-interface Props { title: string; description: string; section: 'playground' | 'docs' }
+interface Props { title: string; description: string; section: 'playground' | 'docs' | 'privacy' | 'legal-notice' }
 const { title, description, section } = Astro.props;
 const base = import.meta.env.BASE_URL;
 const path = (route: string) => base.replace(/\/$/, '') + '/' + route;
@@ -40,8 +40,16 @@ const path = (route: string) => base.replace(/\/$/, '') + '/' + route;
     </header>
     <main id="main-content" class="shell"><slot /></main>
     <footer class="shell footer">
-      <span>sizes-scanner <span class="footer-slash">/</span> v{version}</span>
-      <span>MIT License</span>
+      <span>sizes-scanner <span class="footer-slash" aria-hidden="true">/</span> v{version}</span>
+      <div class="footer-links">
+        <a href={path('legal-notice/')} aria-current={section === 'legal-notice' ? 'page' : undefined}>Legal Notice</a>
+        <span class="footer-slash" aria-hidden="true">/</span>
+        <a href={path('privacy/')} aria-current={section === 'privacy' ? 'page' : undefined}>Privacy Policy</a>
+        <span class="footer-slash" aria-hidden="true">/</span>
+        <a href="https://github.com/jstask82/sizes-scanner">GitHub</a>
+        <span class="footer-slash" aria-hidden="true">/</span>
+        <a href="https://github.com/jstask82/sizes-scanner/blob/main/LICENSE">MIT License</a>
+      </div>
     </footer>
   </body>
 </html>

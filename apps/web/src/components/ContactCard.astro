@@ -1,0 +1,29 @@
+---
+import { legalContact } from '../lib/legal';
+---
+<address class="contact-card">
+  <p><strong>{legalContact.name}</strong></p>
+  <p>{legalContact.street}</p>
+  <p>{legalContact.city}, {legalContact.country}</p>
+  <p>Email: {legalContact.email}</p>
+</address>
+
+<style>
+  .contact-card {
+    font-style: normal;
+    margin-top: 0.9rem;
+    padding: 1rem 1.15rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--field);
+  }
+
+  .contact-card p {
+    margin-top: 0.2rem;
+    color: var(--text);
+  }
+
+  .contact-card p:first-child {
+    margin-top: 0;
+  }
+</style>
