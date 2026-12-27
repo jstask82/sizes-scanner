@@ -6,8 +6,10 @@ Playwright CLI tool and TypeScript library that measures images across viewports
 
 Writing and maintaining `sizes` attributes by hand is notoriously error-prone: forget to divide grid gaps by the column count, tweak a container's padding, or order `min-width` queries backwards, and browsers silently download images that are either blurry or twice as large as needed.
 
+Example CLI output (requires `playwright` and Chromium alongside `sizes-scanner` — see [Quick Start](#quick-start)):
+
 ```text
-$ sizes-scanner http://localhost:4321/gallery --check
+$ npx sizes-scanner http://localhost:4321/gallery --check
 
 http://localhost:4321/gallery (6 images, 86 viewports)
 
@@ -44,7 +46,7 @@ For build-time and unit-test utilities (`deriveWidthsFromSizes`, `deriveMaxWidth
 npm install --save-dev sizes-scanner
 ```
 
-For the CLI (`sizes-scanner <url>`) or `scanSite()`, also install `playwright` and its Chromium browser:
+For the CLI (`npx sizes-scanner <url>`) or `scanSite()`, also install `playwright` and its Chromium browser:
 
 ```bash
 npm install --save-dev sizes-scanner playwright
