@@ -1,6 +1,6 @@
 {
   "name": "sizes-scanner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Playwright CLI and TypeScript library that scans pages across viewports, audits HTML sizes attributes, and suggests candidate widths for srcset",
   "type": "module",
   "packageManager": "pnpm@10.13.1",
