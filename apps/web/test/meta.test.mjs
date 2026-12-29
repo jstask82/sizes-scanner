@@ -176,6 +176,26 @@ test('emits complete, consistent SEO, Open Graph, Twitter, robots, and JSON-LD m
   }
 });
 
+test('serves a noindex 404 with working navigation at unknown nested URLs without JavaScript', async (t) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 320, height: 640 } });
+  t.after(() => page.close());
+  const origin = `http://127.0.0.1:${server.port}`;
+  const response = await page.goto(`${origin}/docs/missing-page/`);
+
+  assert.equal(response.status(), 404);
+  assert.equal(await page.title(), '404 – Page Not Found · sizes-scanner');
+  assert.equal(await page.getByRole('heading', { level: 1, name: /404 Page not found/ }).count(), 1);
+  assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex, follow');
+  assert.equal(await page.locator('link[rel="canonical"], meta[property="og:url"]').count(), 0);
+  assert.equal(await page.locator('a[aria-current="page"]').count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0);
+
+  const main = page.getByRole('main');
+  assert.equal(await main.getByRole('link', { name: 'Open Playground' }).getAttribute('href'), '/playground/');
+  await main.getByRole('link', { name: 'Back to Home' }).click();
+  await page.waitForURL(`${origin}/`);
+});
+
 test('generates sitemaps matching indexable canonical pages for root and GitHub Pages bases', async (t) => {
   const productionDir = await mkdtemp(join(tmpdir(), 'sizes-scanner-sitemap-'));
   t.after(() => rm(productionDir, { recursive: true, force: true }));
@@ -197,14 +217,16 @@ test('generates sitemaps matching indexable canonical pages for root and GitHub 
     { outputDir: join(webRoot, 'dist'), base: '/' },
     { outputDir: productionDir, base: '/sizes-scanner/' },
   ]) {
-    const [indexXml, sitemapXml, ...htmlPages] = await Promise.all([
+    const [indexXml, sitemapXml, notFoundHtml, ...htmlPages] = await Promise.all([
       readFile(join(outputDir, 'sitemap-index.xml'), 'utf8'),
       readFile(join(outputDir, 'sitemap-0.xml'), 'utf8'),
+      readFile(join(outputDir, '404.html'), 'utf8'),
       ...routes.map(({ path }) => readFile(join(outputDir, path, 'index.html'), 'utf8')),
     ]);
 
-    const result = await page.evaluate(({ indexXml, sitemapXml, htmlPages }) => {
+    const result = await page.evaluate(({ indexXml, sitemapXml, notFoundHtml, htmlPages }) => {
       const parser = new DOMParser();
+      const notFound = parser.parseFromString(notFoundHtml, 'text/html');
       const parseSitemap = (xml) => {
         const doc = parser.parseFromString(xml, 'application/xml');
         return {
@@ -217,6 +239,7 @@ test('generates sitemaps matching indexable canonical pages for root and GitHub 
       return {
         index: parseSitemap(indexXml),
         sitemap: parseSitemap(sitemapXml),
+        notFoundLinks: [...notFound.querySelectorAll('main a')].map((link) => link.getAttribute('href')),
         pages: htmlPages.map((html) => {
           const doc = parser.parseFromString(html, 'text/html');
           return {
@@ -226,7 +249,7 @@ test('generates sitemaps matching indexable canonical pages for root and GitHub 
           };
         }),
       };
-    }, { indexXml, sitemapXml, htmlPages });
+    }, { indexXml, sitemapXml, notFoundHtml, htmlPages });
 
     const siteBase = new URL(base, 'https://jstask82.github.io');
     assert.equal(result.index.root, 'sitemapindex');
@@ -234,6 +257,7 @@ test('generates sitemaps matching indexable canonical pages for root and GitHub 
     assert.deepEqual(result.index.locations, [new URL('sitemap-0.xml', siteBase).href]);
     assert.equal(result.sitemap.root, 'urlset');
     assert.equal(result.sitemap.error, null);
+    assert.deepEqual(result.notFoundLinks, [base, `${base}playground/`]);
 
     for (const [index, route] of routes.entries()) {
       const info = result.pages[index];

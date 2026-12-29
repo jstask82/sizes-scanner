@@ -1,0 +1,47 @@
+---
+import Page from '../layouts/Page.astro';
+import Icon from '../components/Icon.astro';
+import { sitePath } from '../lib/seo';
+import '../styles/not-found.css';
+---
+<Page
+  title="404 – Page Not Found"
+  description="The requested page could not be found. Return to the sizes-scanner homepage, open the playground, or browse the documentation."
+  section="404"
+  noindex
+>
+  <div class="not-found">
+    <h1>
+      <svg class="scan" viewBox="0 0 404 184" role="img" aria-label="404">
+        <defs>
+          <pattern id="stripes" width="6" height="6" patternUnits="userSpaceOnUse">
+            <path d="M-1 1l2-2M0 6l6-6M5 7l2-2" stroke="currentColor" opacity=".35" />
+          </pattern>
+          <clipPath id="scanned">
+            <rect width="404" height="98" />
+          </clipPath>
+          <text id="digits" x="202" y="152" text-anchor="middle" font-size="182" font-weight="650">404</text>
+        </defs>
+        <path
+          d="M14 30V8h24m328 0h24v22m0 124v22h-24m-328 0H14v-22"
+          fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+        />
+        <use href="#digits" fill="url(#stripes)" stroke="currentColor" stroke-width="1.5" />
+        <use href="#digits" clip-path="url(#scanned)" fill="currentColor" />
+        <path class="scan-line" d="M3 98h398" stroke="currentColor" stroke-width="2" />
+      </svg>
+      Page not found<span>.</span>
+    </h1>
+    <p>The link may be outdated, or the URL may contain a typo.</p>
+    <div class="not-found-actions">
+      <a href={sitePath('')} class="primary-button">
+        <Icon name="arrowLeft" size={16} />
+        Back to Home
+      </a>
+      <a href={sitePath('playground/')} class="secondary-button">
+        <Icon name="grid" size={16} />
+        Open Playground
+      </a>
+    </div>
+  </div>
+</Page>

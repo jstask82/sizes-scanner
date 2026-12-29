@@ -9,7 +9,7 @@ import { absoluteSiteUrl, canonicalPageUrl, siteMeta, sitePath } from '../lib/se
 interface Props {
   title: string;
   description: string;
-  section: 'home' | 'playground' | 'docs' | 'privacy' | 'legal-notice';
+  section: 'home' | 'playground' | 'docs' | 'privacy' | 'legal-notice' | '404';
   appendSiteName?: boolean;
   noindex?: boolean;
   ogType?: 'website' | 'article';
@@ -28,7 +28,7 @@ const {
 
 const path = (route: string) => sitePath(route);
 const pageTitle = appendSiteName ? `${title} · ${siteMeta.name}` : title;
-const canonicalUrl = canonicalPageUrl(Astro.url, Astro.site);
+const canonicalUrl = section === '404' ? null : canonicalPageUrl(Astro.url, Astro.site);
 const ogImageUrl = absoluteSiteUrl(siteMeta.ogImagePath, Astro.site, Astro.url);
 const serializedStructuredData = structuredData
   ? JSON.stringify(structuredData).replace(/</g, '\\u003c')
@@ -45,7 +45,7 @@ const serializedStructuredData = structuredData
     <meta name="author" content={siteMeta.author} />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content={siteMeta.themeColor} />
-    <link rel="canonical" href={canonicalUrl} />
+    {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
     <link rel="sitemap" type="application/xml" href={path('sitemap-index.xml')} />
 
     <meta property="og:type" content={ogType} />
@@ -53,7 +53,7 @@ const serializedStructuredData = structuredData
     <meta property="og:locale" content={siteMeta.locale} />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonicalUrl} />
+    {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
     <meta property="og:image" content={ogImageUrl} />
     <meta property="og:image:type" content={siteMeta.ogImageType} />
     <meta property="og:image:width" content={String(siteMeta.ogImageWidth)} />
