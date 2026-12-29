@@ -1,15 +1,23 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
+
+const webRoot = fileURLToPath(new URL('../', import.meta.url));
+const execFileAsync = promisify(execFile);
 
 let server;
 let browser;
 
 before(async () => {
   server = await preview({
-    root: fileURLToPath(new URL('../', import.meta.url)),
+    root: webRoot,
     server: { host: '127.0.0.1', port: 0 },
     logLevel: 'silent',
   });
@@ -165,6 +173,78 @@ test('emits complete, consistent SEO, Open Graph, Twitter, robots, and JSON-LD m
       assert.equal(schema.image, expectedOgImage);
       assert.equal(schema.description, meta.description);
     }
+  }
+});
+
+test('generates sitemaps matching indexable canonical pages for root and GitHub Pages bases', async (t) => {
+  const productionDir = await mkdtemp(join(tmpdir(), 'sizes-scanner-sitemap-'));
+  t.after(() => rm(productionDir, { recursive: true, force: true }));
+
+  await execFileAsync(process.execPath, [
+    join(webRoot, 'node_modules/astro/bin/astro.mjs'),
+    'build',
+    '--outDir',
+    productionDir,
+  ], {
+    cwd: webRoot,
+    env: { ...process.env, ASTRO_BASE: '/sizes-scanner', ASTRO_TELEMETRY_DISABLED: '1' },
+  });
+
+  const page = await browser.newPage();
+  t.after(() => page.close());
+
+  for (const { outputDir, base } of [
+    { outputDir: join(webRoot, 'dist'), base: '/' },
+    { outputDir: productionDir, base: '/sizes-scanner/' },
+  ]) {
+    const [indexXml, sitemapXml, ...htmlPages] = await Promise.all([
+      readFile(join(outputDir, 'sitemap-index.xml'), 'utf8'),
+      readFile(join(outputDir, 'sitemap-0.xml'), 'utf8'),
+      ...routes.map(({ path }) => readFile(join(outputDir, path, 'index.html'), 'utf8')),
+    ]);
+
+    const result = await page.evaluate(({ indexXml, sitemapXml, htmlPages }) => {
+      const parser = new DOMParser();
+      const parseSitemap = (xml) => {
+        const doc = parser.parseFromString(xml, 'application/xml');
+        return {
+          root: doc.documentElement.localName,
+          error: doc.querySelector('parsererror')?.textContent ?? null,
+          locations: [...doc.getElementsByTagNameNS('*', 'loc')].map((loc) => loc.textContent),
+        };
+      };
+
+      return {
+        index: parseSitemap(indexXml),
+        sitemap: parseSitemap(sitemapXml),
+        pages: htmlPages.map((html) => {
+          const doc = parser.parseFromString(html, 'text/html');
+          return {
+            canonical: doc.querySelector('link[rel="canonical"]')?.getAttribute('href'),
+            sitemap: doc.querySelector('link[rel="sitemap"]')?.getAttribute('href'),
+            noindex: doc.querySelector('meta[name="robots"]')?.getAttribute('content')?.includes('noindex') ?? false,
+          };
+        }),
+      };
+    }, { indexXml, sitemapXml, htmlPages });
+
+    const siteBase = new URL(base, 'https://jstask82.github.io');
+    assert.equal(result.index.root, 'sitemapindex');
+    assert.equal(result.index.error, null);
+    assert.deepEqual(result.index.locations, [new URL('sitemap-0.xml', siteBase).href]);
+    assert.equal(result.sitemap.root, 'urlset');
+    assert.equal(result.sitemap.error, null);
+
+    for (const [index, route] of routes.entries()) {
+      const info = result.pages[index];
+      assert.equal(info.canonical, new URL(route.path.replace(/^\//, ''), siteBase).href);
+      assert.equal(info.sitemap, `${base}sitemap-index.xml`);
+      assert.equal(info.noindex, route.noindex);
+    }
+    assert.deepEqual(
+      result.sitemap.locations.sort(),
+      result.pages.filter((info) => !info.noindex).map((info) => info.canonical).sort(),
+    );
   }
 });
 
